@@ -1,12 +1,12 @@
 .PHONY: help venv lint format typecheck test check clean \
-        docker-build docker-up docker-down docker-init-db docker-tor-check \
-        docker-crawl docker-stats docker-search docker-export docker-psql
+        docker-build docker-up docker-up-ui docker-up-monitoring docker-up-all docker-down \
+        docker-init-db docker-tor-check docker-crawl docker-stats docker-search docker-export docker-psql
 
 UV := uv
 COMPOSE := docker compose
 
 help: ## Show available isolated Docker & uv targets
-	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-20s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-22s\033[0m %s\n", $$1, $$2}'
 
 # ── Isolated Python Virtual Environment (uv) ───────────────────────────────────
 
@@ -30,16 +30,25 @@ check: lint typecheck test ## Run all quality gates (lint + mypy + pytest)
 clean: ## Remove local build/test caches (preserves data/ and Docker volumes)
 	rm -rf .pytest_cache .mypy_cache .ruff_cache htmlcov .coverage
 
-# ── Hardened Multi-Tor + PostgreSQL 17 Docker Environment ──────────────────────
+# ── Hardened Multi-Tor + PostgreSQL 17 + UI + Grafana/Prometheus Stack ─────────
 
-docker-build: ## Build hardened Tor and ToroLoco crawler images
+docker-build: ## Build hardened Tor and ToroLoco images
 	$(COMPOSE) build
 
-docker-up: ## Start isolated PostgreSQL 17 + multi-Tor pool (postgres, tor-1, tor-2)
+docker-up: ## Start core isolated stack (PostgreSQL 17 + tor-1 + tor-2)
 	$(COMPOSE) up -d postgres tor-1 tor-2
 
-docker-down: ## Stop and remove infrastructure containers (preserves pg_data volume)
-	$(COMPOSE) down
+docker-up-ui: ## Start core stack + read-only FastAPI Web Explorer (127.0.0.1:8080)
+	$(COMPOSE) --profile ui up -d
+
+docker-up-monitoring: ## Start core stack + Prometheus (9090) & Grafana (3000)
+	$(COMPOSE) --profile monitoring up -d
+
+docker-up-all: ## Start full stack: Postgres, Tor pool, Web Explorer UI, Prometheus & Grafana
+	$(COMPOSE) --profile ui --profile monitoring up -d
+
+docker-down: ## Stop and remove all containers across profiles (preserves volumes)
+	$(COMPOSE) --profile ui --profile monitoring down
 
 docker-init-db: ## Initialize PostgreSQL schema, partial indexes, and GIN FTS index
 	$(COMPOSE) run --rm crawler init-db

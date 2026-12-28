@@ -137,6 +137,7 @@ class PostgresCrawlRepository:
         pool_max_size: int = 16,
         stale_lease_seconds: int = 900,
         simhash_cache_limit: int = 100_000,
+        read_only: bool = False,
     ) -> None:
         self.dsn = dsn
         self.storage_mode = storage_mode
@@ -144,6 +145,7 @@ class PostgresCrawlRepository:
         self.pool_max_size = pool_max_size
         self.stale_lease_seconds = stale_lease_seconds
         self.simhash_cache_limit = simhash_cache_limit
+        self.read_only = read_only
         self._pool: asyncpg.Pool | None = None
         self._seen_simhashes: list[int] = []
 
@@ -164,6 +166,10 @@ class PostgresCrawlRepository:
             )
 
         async with self.pool.acquire() as conn:
+            if self.read_only:
+                await conn.fetchval("SELECT 1")
+                return
+
             await conn.execute(POSTGRES_SCHEMA_SQL)
 
             # Lease-based crash recovery: reclaim abandoned in_progress rows from crashed workers
@@ -649,10 +655,12 @@ class PostgresCrawlRepository:
             rows = await conn.fetch(
                 """
                 SELECT
+                    id,
                     canonical_url,
                     host,
                     title,
                     meta_description,
+                    language,
                     status_code,
                     elapsed_ms,
                     fetched_at,
@@ -667,14 +675,421 @@ class PostgresCrawlRepository:
             )
             return [
                 {
+                    "id": int(r["id"]),
                     "canonical_url": str(r["canonical_url"]),
                     "host": str(r["host"]),
                     "title": r["title"],
                     "meta_description": r["meta_description"],
+                    "language": r["language"],
                     "status_code": int(r["status_code"]),
                     "elapsed_ms": float(r["elapsed_ms"]),
                     "fetched_at": r["fetched_at"].isoformat() if r["fetched_at"] else None,
                     "rank": round(float(r["rank"]), 4),
+                }
+                for r in rows
+            ]
+
+    async def list_pages(
+        self,
+        host: str | None = None,
+        status_code: int | None = None,
+        language: str | None = None,
+        near_duplicate: bool | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        """Paginated filtered query over crawled pages."""
+        clauses: list[str] = []
+        args: list[Any] = []
+
+        if host:
+            args.append(host.lower().strip())
+            clauses.append(f"host = ${len(args)}")
+        if status_code is not None:
+            args.append(status_code)
+            clauses.append(f"status_code = ${len(args)}")
+        if language:
+            args.append(language.strip())
+            clauses.append(f"language = ${len(args)}")
+        if near_duplicate is not None:
+            args.append(near_duplicate)
+            clauses.append(f"is_near_duplicate = ${len(args)}")
+
+        where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        async with self.pool.acquire() as conn:
+            total = int(
+                await conn.fetchval(f"SELECT COUNT(*) FROM pages {where_sql}", *args) or 0  # noqa: S608
+            )
+            page_args = [*args, limit, offset]
+            rows = await conn.fetch(
+                f"""
+                SELECT
+                    id, canonical_url, host, status_code, content_type, content_length,
+                    elapsed_ms, ttfb_ms, title, meta_description, language, server_header,
+                    onion_location, is_near_duplicate, tor_node_name, fetched_at
+                FROM pages
+                {where_sql}
+                ORDER BY fetched_at DESC, id DESC
+                LIMIT ${len(args) + 1} OFFSET ${len(args) + 2}
+                """,  # noqa: S608
+                *page_args,
+            )
+            items = [
+                {
+                    "id": int(r["id"]),
+                    "canonical_url": str(r["canonical_url"]),
+                    "host": str(r["host"]),
+                    "status_code": int(r["status_code"]),
+                    "content_type": str(r["content_type"]),
+                    "content_length": int(r["content_length"]),
+                    "elapsed_ms": round(float(r["elapsed_ms"]), 1),
+                    "ttfb_ms": round(float(r["ttfb_ms"]), 1),
+                    "title": r["title"],
+                    "meta_description": r["meta_description"],
+                    "language": r["language"],
+                    "server_header": r["server_header"],
+                    "onion_location": r["onion_location"],
+                    "is_near_duplicate": bool(r["is_near_duplicate"]),
+                    "tor_node_name": str(r["tor_node_name"]),
+                    "fetched_at": r["fetched_at"].isoformat() if r["fetched_at"] else None,
+                }
+                for r in rows
+            ]
+            return items, total
+
+    async def get_page_detail(self, page_id: int) -> dict[str, Any] | None:
+        """Fetch full page dossier including outbound and inbound graph edges."""
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT
+                    id, run_id, url, canonical_url, host, status_code, content_type,
+                    content_length, elapsed_ms, ttfb_ms, tor_node_name, title,
+                    meta_description, language, headings, text_content, content_sha256,
+                    simhash, is_near_duplicate, server_header, powered_by_header,
+                    onion_location, redirect_chain, fetched_at
+                FROM pages
+                WHERE id = $1
+                """,
+                page_id,
+            )
+            if row is None:
+                return None
+
+            page = dict(row)
+            page["headings"] = (
+                json.loads(page["headings"])
+                if isinstance(page["headings"], str)
+                else page["headings"]
+            )
+            page["redirect_chain"] = (
+                json.loads(page["redirect_chain"])
+                if isinstance(page["redirect_chain"], str)
+                else page["redirect_chain"]
+            )
+            if page.get("fetched_at") is not None:
+                page["fetched_at"] = page["fetched_at"].isoformat()
+
+            canonical = str(page["canonical_url"])
+            out_rows = await conn.fetch(
+                """
+                SELECT target_canonical_url, target_host, anchor_text, rel, link_type
+                FROM links
+                WHERE source_canonical_url = $1
+                ORDER BY link_type, target_host
+                LIMIT 200
+                """,
+                canonical,
+            )
+            in_rows = await conn.fetch(
+                """
+                SELECT source_canonical_url, source_host, anchor_text, link_type
+                FROM links
+                WHERE target_canonical_url = $1
+                ORDER BY source_host
+                LIMIT 200
+                """,
+                canonical,
+            )
+            page["outbound_links"] = [dict(r) for r in out_rows]
+            page["inbound_links"] = [dict(r) for r in in_rows]
+            return page
+
+    async def list_hosts(
+        self, limit: int = 50, offset: int = 0, min_requests: int = 0
+    ) -> list[dict[str, Any]]:
+        """List hosts enriched with page counts, uptime percentage, and referring host authority."""
+        async with self.pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                WITH page_counts AS (
+                    SELECT host, COUNT(*) AS page_count
+                    FROM pages
+                    GROUP BY host
+                ),
+                authority AS (
+                    SELECT target_host AS host, COUNT(DISTINCT source_host) AS referring_hosts
+                    FROM links
+                    WHERE source_host != target_host
+                    GROUP BY target_host
+                )
+                SELECT
+                    h.host,
+                    h.total_requests,
+                    h.success_count,
+                    h.error_count,
+                    h.consecutive_failures,
+                    ROUND(h.avg_latency_ms::numeric, 1) AS avg_latency_ms,
+                    h.last_status_code,
+                    h.cooldown_until,
+                    h.last_seen_at,
+                    COALESCE(pc.page_count, 0) AS page_count,
+                    COALESCE(a.referring_hosts, 0) AS referring_hosts,
+                    CASE
+                        WHEN h.total_requests > 0
+                        THEN ROUND(100.0 * h.success_count / h.total_requests, 1)
+                        ELSE 0.0
+                    END AS uptime_pct
+                FROM hosts h
+                LEFT JOIN page_counts pc ON pc.host = h.host
+                LEFT JOIN authority a ON a.host = h.host
+                WHERE h.total_requests >= $1
+                ORDER BY referring_hosts DESC, page_count DESC, h.total_requests DESC
+                LIMIT $2 OFFSET $3
+                """,
+                min_requests,
+                limit,
+                offset,
+            )
+            return [
+                {
+                    "host": str(r["host"]),
+                    "total_requests": int(r["total_requests"]),
+                    "success_count": int(r["success_count"]),
+                    "error_count": int(r["error_count"]),
+                    "consecutive_failures": int(r["consecutive_failures"]),
+                    "avg_latency_ms": float(r["avg_latency_ms"]),
+                    "last_status_code": r["last_status_code"],
+                    "cooldown_until": (
+                        r["cooldown_until"].isoformat() if r["cooldown_until"] else None
+                    ),
+                    "last_seen_at": r["last_seen_at"].isoformat() if r["last_seen_at"] else None,
+                    "page_count": int(r["page_count"]),
+                    "referring_hosts": int(r["referring_hosts"]),
+                    "uptime_pct": float(r["uptime_pct"]),
+                }
+                for r in rows
+            ]
+
+    async def get_host_detail(self, host: str) -> dict[str, Any] | None:
+        """Fetch full host dossier: health, pages, referring/target hosts, and content mirrors."""
+        clean_host = host.lower().strip()
+        async with self.pool.acquire() as conn:
+            h_row = await conn.fetchrow("SELECT * FROM hosts WHERE host = $1", clean_host)
+            pages, total_pages = await self.list_pages(host=clean_host, limit=50, offset=0)
+            if h_row is None and total_pages == 0:
+                return None
+
+            in_hosts = await conn.fetch(
+                """
+                SELECT source_host AS host, COUNT(*) AS link_count
+                FROM links
+                WHERE target_host = $1 AND source_host != $1
+                GROUP BY source_host
+                ORDER BY link_count DESC
+                LIMIT 50
+                """,
+                clean_host,
+            )
+            out_hosts = await conn.fetch(
+                """
+                SELECT target_host AS host, link_type, COUNT(*) AS link_count
+                FROM links
+                WHERE source_host = $1 AND target_host != $1
+                GROUP BY target_host, link_type
+                ORDER BY link_count DESC
+                LIMIT 50
+                """,
+                clean_host,
+            )
+            mirrors = await conn.fetch(
+                """
+                SELECT DISTINCT p2.host
+                FROM pages p1
+                JOIN pages p2
+                  ON p1.content_sha256 = p2.content_sha256
+                 AND p1.host != p2.host
+                WHERE p1.host = $1 AND p1.content_sha256 IS NOT NULL
+                LIMIT 25
+                """,
+                clean_host,
+            )
+
+            total_req = int(h_row["total_requests"]) if h_row else 0
+            success_cnt = int(h_row["success_count"]) if h_row else 0
+            return {
+                "host": clean_host,
+                "total_requests": total_req,
+                "success_count": success_cnt,
+                "error_count": int(h_row["error_count"]) if h_row else 0,
+                "consecutive_failures": int(h_row["consecutive_failures"]) if h_row else 0,
+                "avg_latency_ms": round(float(h_row["avg_latency_ms"]), 1) if h_row else 0.0,
+                "uptime_pct": round(100.0 * success_cnt / total_req, 1) if total_req > 0 else 0.0,
+                "last_status_code": h_row["last_status_code"] if h_row else None,
+                "cooldown_until": (
+                    h_row["cooldown_until"].isoformat()
+                    if h_row and h_row["cooldown_until"]
+                    else None
+                ),
+                "last_seen_at": (
+                    h_row["last_seen_at"].isoformat() if h_row and h_row["last_seen_at"] else None
+                ),
+                "total_pages": total_pages,
+                "pages": pages,
+                "inbound_hosts": [
+                    {"host": str(r["host"]), "link_count": int(r["link_count"])} for r in in_hosts
+                ],
+                "outbound_hosts": [
+                    {
+                        "host": str(r["host"]),
+                        "link_type": str(r["link_type"]),
+                        "link_count": int(r["link_count"]),
+                    }
+                    for r in out_hosts
+                ],
+                "mirror_hosts": [str(r["host"]) for r in mirrors],
+            }
+
+    async def get_host_graph(
+        self, limit_edges: int = 250, link_type: str | None = None
+    ) -> dict[str, Any]:
+        """Return aggregated host-to-host directed graph for interactive visualization."""
+        where_clause = "WHERE source_host != target_host"
+        args: list[Any] = []
+        if link_type:
+            args.append(link_type)
+            where_clause += f" AND link_type = ${len(args)}"
+        args.append(limit_edges)
+
+        async with self.pool.acquire() as conn:
+            edge_rows = await conn.fetch(
+                f"""
+                SELECT source_host, target_host, link_type, COUNT(*) AS weight
+                FROM links
+                {where_clause}
+                GROUP BY source_host, target_host, link_type
+                ORDER BY weight DESC
+                LIMIT ${len(args)}
+                """,  # noqa: S608
+                *args,
+            )
+            node_set: set[str] = set()
+            edges: list[dict[str, Any]] = []
+            for r in edge_rows:
+                src, dst = str(r["source_host"]), str(r["target_host"])
+                node_set.add(src)
+                node_set.add(dst)
+                edges.append(
+                    {
+                        "source": src,
+                        "target": dst,
+                        "link_type": str(r["link_type"]),
+                        "weight": int(r["weight"]),
+                    }
+                )
+
+            if not node_set:
+                return {"nodes": [], "edges": []}
+
+            host_rows = await conn.fetch(
+                """
+                SELECT
+                    h.host,
+                    ROUND(h.avg_latency_ms::numeric, 1) AS avg_latency_ms,
+                    (SELECT COUNT(*) FROM pages p WHERE p.host = h.host) AS page_count
+                FROM hosts h
+                WHERE h.host = ANY($1::text[])
+                """,
+                list(node_set),
+            )
+            host_info = {str(r["host"]): dict(r) for r in host_rows}
+            nodes = [
+                {
+                    "id": h,
+                    "is_onion": h.endswith(".onion"),
+                    "avg_latency_ms": float(host_info.get(h, {}).get("avg_latency_ms", 0.0)),
+                    "page_count": int(host_info.get(h, {}).get("page_count", 0)),
+                }
+                for h in sorted(node_set)
+            ]
+            return {"nodes": nodes, "edges": edges}
+
+    async def list_runs(self, limit: int = 20) -> list[dict[str, Any]]:
+        async with self.pool.acquire() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT
+                    run_id, started_at, finished_at, scope_mode,
+                    storage_mode, pages_fetched, pages_failed, status
+                FROM crawl_runs
+                ORDER BY started_at DESC
+                LIMIT $1
+                """,
+                limit,
+            )
+            return [
+                {
+                    "run_id": str(r["run_id"]),
+                    "started_at": r["started_at"].isoformat() if r["started_at"] else None,
+                    "finished_at": r["finished_at"].isoformat() if r["finished_at"] else None,
+                    "scope_mode": str(r["scope_mode"]),
+                    "storage_mode": str(r["storage_mode"]),
+                    "pages_fetched": int(r["pages_fetched"]),
+                    "pages_failed": int(r["pages_failed"]),
+                    "status": str(r["status"]),
+                }
+                for r in rows
+            ]
+
+    async def list_frontier(
+        self, status: str | None = None, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        async with self.pool.acquire() as conn:
+            if status:
+                rows = await conn.fetch(
+                    """
+                    SELECT id, canonical_url, host, depth, priority, status,
+                           retries, error_reason, updated_at
+                    FROM frontier
+                    WHERE status = $1
+                    ORDER BY updated_at DESC, id DESC
+                    LIMIT $2
+                    """,
+                    status,
+                    limit,
+                )
+            else:
+                rows = await conn.fetch(
+                    """
+                    SELECT id, canonical_url, host, depth, priority, status,
+                           retries, error_reason, updated_at
+                    FROM frontier
+                    ORDER BY updated_at DESC, id DESC
+                    LIMIT $1
+                    """,
+                    limit,
+                )
+            return [
+                {
+                    "id": int(r["id"]),
+                    "canonical_url": str(r["canonical_url"]),
+                    "host": str(r["host"]),
+                    "depth": int(r["depth"]),
+                    "priority": int(r["priority"]),
+                    "status": str(r["status"]),
+                    "retries": int(r["retries"]),
+                    "error_reason": r["error_reason"],
+                    "updated_at": r["updated_at"].isoformat() if r["updated_at"] else None,
                 }
                 for r in rows
             ]

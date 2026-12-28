@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Overview · ToroLoco Explorer{% endblock %}
+{% block content %}
+<h1>Crawl Overview</h1>
+
+<div class="grid-kpi">
+  <div class="kpi">
+    <div class="kpi-label">Pages Stored</div>
+    <div class="kpi-value">{{ stats.pages_total }}</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Unique Hosts</div>
+    <div class="kpi-value">{{ stats.hosts_total }}</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Graph Edges</div>
+    <div class="kpi-value">{{ stats.links_total }}</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Frontier Pending</div>
+    <div class="kpi-value">{{ stats.frontier_pending }}</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Avg Latency (ms)</div>
+    <div class="kpi-value">{{ stats.avg_elapsed_ms }}</div>
+  </div>
+  <div class="kpi">
+    <div class="kpi-label">Near-Duplicates</div>
+    <div class="kpi-value">{{ stats.pages_near_duplicate }}</div>
+  </div>
+</div>
+
+<div class="two-col">
+  <div class="card">
+    <h2>Top Hosts</h2>
+    <table>
+      <thead>
+        <tr><th>Host</th><th>Pages</th><th>Avg ms</th></tr>
+      </thead>
+      <tbody>
+        {% for row in stats.top_hosts %}
+        <tr>
+          <td class="mono"><a href="/hosts/{{ row.host }}">{{ row.host }}</a></td>
+          <td>{{ row.page_count }}</td>
+          <td>{{ row.avg_ms }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="3" class="muted">No hosts crawled yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Recent Crawl Runs</h2>
+    <table>
+      <thead>
+        <tr><th>Run ID</th><th>Scope</th><th>Fetched / Failed</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {% for run in runs %}
+        <tr>
+          <td class="mono">{{ run.run_id }}</td>
+          <td>{{ run.scope_mode }}</td>
+          <td>{{ run.pages_fetched }} / {{ run.pages_failed }}</td>
+          <td>
+            <span class="badge {% if run.status == 'completed' %}badge-ok{% elif run.status == 'running' %}badge-onion{% else %}badge-warn{% endif %}">
+              {{ run.status }}
+            </span>
+          </td>
+        </tr>
+        {% else %}
+        <tr><td colspan="4" class="muted">No crawl runs recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card">
+  <h2>Latest Indexed Pages</h2>
+  <table>
+    <thead>
+      <tr><th>Title</th><th>URL</th><th>Status</th><th>Latency</th><th>Node</th></tr>
+    </thead>
+    <tbody>
+      {% for page in recent_pages %}
+      <tr>
+        <td><a href="/pages/{{ page.id }}">{{ page.title or "(untitled)" }}</a></td>
+        <td class="mono">{{ page.canonical_url }}</td>
+        <td><span class="badge {% if page.status_code < 400 %}badge-ok{% else %}badge-err{% endif %}">{{ page.status_code }}</span></td>
+        <td>{{ page.elapsed_ms }} ms</td>
+        <td class="mono">{{ page.tor_node_name }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" class="muted">No pages stored yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

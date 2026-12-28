@@ -18,6 +18,7 @@ class InMemoryCrawlRepository:
         self.storage_mode = storage_mode
         self._lock = asyncio.Lock()
         self._next_frontier_id = 1
+        self._next_page_id = 1
         self._runs: dict[str, dict[str, Any]] = {}
         self._frontier: dict[int, FrontierItem] = {}
         self._frontier_by_canonical: dict[str, int] = {}
@@ -175,7 +176,12 @@ class InMemoryCrawlRepository:
             page.text_content if self.storage_mode == StorageMode.TEXT_AND_METADATA else None
         )
         async with self._lock:
+            existing = self._pages.get(page.canonical_url)
+            page_id = int(existing["id"]) if existing else self._next_page_id
+            if not existing:
+                self._next_page_id += 1
             self._pages[page.canonical_url] = {
+                "id": page_id,
                 "run_id": run_id,
                 "url": page.url,
                 "canonical_url": page.canonical_url,
@@ -305,10 +311,12 @@ class InMemoryCrawlRepository:
                 if score > 0:
                     matches.append(
                         {
+                            "id": p["id"],
                             "canonical_url": p["canonical_url"],
                             "host": p["host"],
                             "title": p["title"],
                             "meta_description": p["meta_description"],
+                            "language": p["language"],
                             "status_code": p["status_code"],
                             "elapsed_ms": p["elapsed_ms"],
                             "fetched_at": p["fetched_at"],
@@ -317,6 +325,233 @@ class InMemoryCrawlRepository:
                     )
             matches.sort(key=lambda m: float(m["rank"]), reverse=True)
             return matches[:limit]
+
+    async def list_pages(
+        self,
+        host: str | None = None,
+        status_code: int | None = None,
+        language: str | None = None,
+        near_duplicate: bool | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]:
+        async with self._lock:
+            filtered = list(self._pages.values())
+            if host:
+                target = host.lower().strip()
+                filtered = [p for p in filtered if p["host"] == target]
+            if status_code is not None:
+                filtered = [p for p in filtered if p["status_code"] == status_code]
+            if language:
+                filtered = [p for p in filtered if p["language"] == language]
+            if near_duplicate is not None:
+                filtered = [p for p in filtered if bool(p["is_near_duplicate"]) is near_duplicate]
+            filtered.sort(key=lambda p: (str(p["fetched_at"]), int(p["id"])), reverse=True)
+            total = len(filtered)
+            return [dict(p) for p in filtered[offset : offset + limit]], total
+
+    async def get_page_detail(self, page_id: int) -> dict[str, Any] | None:
+        async with self._lock:
+            page = next((p for p in self._pages.values() if int(p["id"]) == page_id), None)
+            if page is None:
+                return None
+            detail = dict(page)
+            canonical = str(page["canonical_url"])
+            detail["outbound_links"] = [
+                dict(link)
+                for link in self._links.values()
+                if link["source_canonical_url"] == canonical
+            ]
+            detail["inbound_links"] = [
+                dict(link)
+                for link in self._links.values()
+                if link["target_canonical_url"] == canonical
+            ]
+            return detail
+
+    async def list_hosts(
+        self, limit: int = 50, offset: int = 0, min_requests: int = 0
+    ) -> list[dict[str, Any]]:
+        async with self._lock:
+            page_counts: dict[str, int] = {}
+            for p in self._pages.values():
+                h = str(p["host"])
+                page_counts[h] = page_counts.get(h, 0) + 1
+            referring: dict[str, set[str]] = {}
+            for link in self._links.values():
+                if link["source_host"] != link["target_host"]:
+                    referring.setdefault(str(link["target_host"]), set()).add(
+                        str(link["source_host"])
+                    )
+            rows: list[dict[str, Any]] = []
+            for health in self._hosts.values():
+                if health.total_requests < min_requests:
+                    continue
+                uptime = (
+                    round(100.0 * health.success_count / health.total_requests, 1)
+                    if health.total_requests > 0
+                    else 0.0
+                )
+                rows.append(
+                    {
+                        "host": health.host,
+                        "total_requests": health.total_requests,
+                        "success_count": health.success_count,
+                        "error_count": health.error_count,
+                        "consecutive_failures": health.consecutive_failures,
+                        "avg_latency_ms": round(health.avg_latency_ms, 1),
+                        "last_status_code": health.last_status_code,
+                        "cooldown_until": (
+                            health.cooldown_until.isoformat() if health.cooldown_until else None
+                        ),
+                        "last_seen_at": (
+                            health.last_seen_at.isoformat() if health.last_seen_at else None
+                        ),
+                        "page_count": page_counts.get(health.host, 0),
+                        "referring_hosts": len(referring.get(health.host, set())),
+                        "uptime_pct": uptime,
+                    }
+                )
+            rows.sort(
+                key=lambda r: (
+                    int(r["referring_hosts"]),
+                    int(r["page_count"]),
+                    int(r["total_requests"]),
+                ),
+                reverse=True,
+            )
+            return rows[offset : offset + limit]
+
+    async def get_host_detail(self, host: str) -> dict[str, Any] | None:
+        clean = host.lower().strip()
+        pages, total_pages = await self.list_pages(host=clean, limit=50, offset=0)
+        async with self._lock:
+            health = self._hosts.get(clean)
+            if health is None and total_pages == 0:
+                return None
+
+            in_counts: dict[str, int] = {}
+            out_counts: dict[tuple[str, str], int] = {}
+            for link in self._links.values():
+                src, dst = str(link["source_host"]), str(link["target_host"])
+                if dst == clean and src != clean:
+                    in_counts[src] = in_counts.get(src, 0) + 1
+                if src == clean and dst != clean:
+                    key = (dst, str(link["link_type"]))
+                    out_counts[key] = out_counts.get(key, 0) + 1
+
+            host_hashes = {
+                str(p["content_sha256"])
+                for p in self._pages.values()
+                if p["host"] == clean and p.get("content_sha256")
+            }
+            mirrors = sorted(
+                {
+                    str(p["host"])
+                    for p in self._pages.values()
+                    if p["host"] != clean and str(p.get("content_sha256") or "") in host_hashes
+                }
+            )
+            total_req = health.total_requests if health else 0
+            success_cnt = health.success_count if health else 0
+            return {
+                "host": clean,
+                "total_requests": total_req,
+                "success_count": success_cnt,
+                "error_count": health.error_count if health else 0,
+                "consecutive_failures": health.consecutive_failures if health else 0,
+                "avg_latency_ms": round(health.avg_latency_ms, 1) if health else 0.0,
+                "uptime_pct": round(100.0 * success_cnt / total_req, 1) if total_req > 0 else 0.0,
+                "last_status_code": health.last_status_code if health else None,
+                "cooldown_until": (
+                    health.cooldown_until.isoformat() if health and health.cooldown_until else None
+                ),
+                "last_seen_at": (
+                    health.last_seen_at.isoformat() if health and health.last_seen_at else None
+                ),
+                "total_pages": total_pages,
+                "pages": pages,
+                "inbound_hosts": [
+                    {"host": h, "link_count": c}
+                    for h, c in sorted(in_counts.items(), key=lambda kv: kv[1], reverse=True)
+                ],
+                "outbound_hosts": [
+                    {"host": h, "link_type": lt, "link_count": c}
+                    for (h, lt), c in sorted(out_counts.items(), key=lambda kv: kv[1], reverse=True)
+                ],
+                "mirror_hosts": mirrors,
+            }
+
+    async def get_host_graph(
+        self, limit_edges: int = 250, link_type: str | None = None
+    ) -> dict[str, Any]:
+        async with self._lock:
+            weights: dict[tuple[str, str, str], int] = {}
+            for link in self._links.values():
+                src, dst, lt = (
+                    str(link["source_host"]),
+                    str(link["target_host"]),
+                    str(link["link_type"]),
+                )
+                if src == dst:
+                    continue
+                if link_type and lt != link_type:
+                    continue
+                weights[(src, dst, lt)] = weights.get((src, dst, lt), 0) + 1
+
+            ranked = sorted(weights.items(), key=lambda kv: kv[1], reverse=True)[:limit_edges]
+            node_set: set[str] = set()
+            edges: list[dict[str, Any]] = []
+            for (src, dst, lt), w in ranked:
+                node_set.add(src)
+                node_set.add(dst)
+                edges.append({"source": src, "target": dst, "link_type": lt, "weight": w})
+
+            page_counts: dict[str, int] = {}
+            for p in self._pages.values():
+                h = str(p["host"])
+                page_counts[h] = page_counts.get(h, 0) + 1
+
+            nodes = [
+                {
+                    "id": h,
+                    "is_onion": h.endswith(".onion"),
+                    "avg_latency_ms": round(self._hosts[h].avg_latency_ms, 1)
+                    if h in self._hosts
+                    else 0.0,
+                    "page_count": page_counts.get(h, 0),
+                }
+                for h in sorted(node_set)
+            ]
+            return {"nodes": nodes, "edges": edges}
+
+    async def list_runs(self, limit: int = 20) -> list[dict[str, Any]]:
+        async with self._lock:
+            runs = sorted(self._runs.values(), key=lambda r: str(r["started_at"]), reverse=True)
+            return [dict(r) for r in runs[:limit]]
+
+    async def list_frontier(
+        self, status: str | None = None, limit: int = 50
+    ) -> list[dict[str, Any]]:
+        async with self._lock:
+            items = list(self._frontier.values())
+            if status:
+                items = [f for f in items if f.status.value == status]
+            items.sort(key=lambda f: f.id, reverse=True)
+            return [
+                {
+                    "id": f.id,
+                    "canonical_url": f.canonical_url,
+                    "host": f.host,
+                    "depth": f.depth,
+                    "priority": f.priority,
+                    "status": f.status.value,
+                    "retries": f.retries,
+                    "error_reason": self._frontier_errors.get(f.id),
+                    "updated_at": utc_now().isoformat(),
+                }
+                for f in items[:limit]
+            ]
 
     async def fetch_all_pages(self) -> list[dict[str, Any]]:
         async with self._lock:

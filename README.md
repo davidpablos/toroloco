@@ -16,9 +16,15 @@ flowchart LR
 
     subgraph InternalNet["Docker: crawler_internal (internal: true — NO internet gateway)"]
         PG[("PostgreSQL 17\nSKIP LOCKED Frontier\nJSONB + GIN FTS")]
-        Crawler["ToroLoco Crawler(s)\n(non-root, read-only fs,\ncap_drop: ALL)"]
+        Crawler["ToroLoco Crawler(s)\n(non-root, read-only fs,\nPrometheus :9108)"]
         Tor1["tor-1\nSOCKS5h :9050\nControl :9051"]
         Tor2["tor-2\nSOCKS5h :9050\nControl :9051"]
+    end
+
+    subgraph LocalUI["Docker: local_ui (127.0.0.1 only — Read-Only Role toroloco_ro)"]
+        WebUI["FastAPI Explorer UI\n127.0.0.1:8080\n(Zero external CDNs)"]
+        Prom["Prometheus\n127.0.0.1:9090"]
+        Graf["Grafana OSS\n127.0.0.1:3000"]
     end
 
     subgraph EgressNet["Docker: tor_egress"]
@@ -28,7 +34,11 @@ flowchart LR
 
     TorNet(("Tor Network\n.onion v3 / Clearnet"))
 
-    Crawler <-->|asyncpg pool| PG
+    Crawler <-->|asyncpg RW| PG
+    WebUI -->|asyncpg RO| PG
+    Graf -->|SQL RO| PG
+    Prom -->|scrape :9108| Crawler
+    Graf --> Prom
     Crawler -->|exports| Exports
     Crawler -->|socks5h:// + ControlPort v1| Tor1
     Crawler -->|socks5h:// + ControlPort v1| Tor2
@@ -58,8 +68,10 @@ flowchart LR
   - Hard streaming byte cap (default 2 MiB) to stop zip-bombs and tarpits immediately.
   - Pluggable blocklist supporting plain domains, **Ahmia-compatible SHA-256 host hashes**, and keyword filters (checked both pre-fetch and post-fetch).
   - Defaults to `metadata_only` persistence + exact (SHA-256) and near-duplicate (**64-bit SimHash**) content detection.
-- **Observability & Exports**:
-  - Live Rich TUI (`--tui`), structured `structlog` JSON logging, optional Prometheus `/metrics`, and exports to **JSONL, CSV, GraphML (Gephi/NetworkX), and Graphviz DOT**.
+- **Web Explorer & Full Observability Stack**:
+  - **FastAPI REST API (`/api/v1/*`, `/docs`) + Air-Gapped Web Explorer UI** (`http://127.0.0.1:8080`): full-text search, host intelligence dossiers, mirror detection, frontier audit, and an interactive HTML5 Canvas onion topology graph with zero external CDNs (`CSP: default-src 'self'; img-src 'none'`).
+  - **Grafana + Prometheus + Postgres Exporter** provisioned as code (`http://127.0.0.1:3000` & `:9090`): real-time crawl rate, Tor latency p50/p95 histograms, worker saturation, `NEWNYM` rotations, and deep read-only PostgreSQL analytics via dedicated `toroloco_ro` role.
+  - Live Rich TUI (`--tui`), structured `structlog` JSON logging, and exports to **JSONL, CSV, GraphML (Gephi/NetworkX), and Graphviz DOT**.
 
 ---
 
@@ -71,9 +83,9 @@ Zero dependencies installed on the host beyond Docker:
 # 1. Copy environment template and set your own PostgreSQL + Tor ControlPort passwords
 cp .env.example .env
 
-# 2. Build hardened Tor + ToroLoco images and start PostgreSQL 17 + 2-node Tor pool
+# 2. Build images and start PostgreSQL 17 + Tor pool + Web Explorer + Grafana/Prometheus
 make docker-build
-make docker-up
+make docker-up-all
 
 # 3. Wait ~15-30s for Tor bootstrap, then verify Tor ControlPort & built circuits
 make docker-tor-check
@@ -81,7 +93,11 @@ make docker-tor-check
 # 4. Run an isolated crawl with the live TUI dashboard
 make docker-crawl
 
-# 5. Inspect stats, search crawled pages (GIN FTS), and export JSONL + GraphML to ./data/
+# 5. Explore results visually (localhost only, read-only PostgreSQL role):
+#    • FastAPI Web Explorer UI & OpenAPI docs: http://127.0.0.1:8080  (/docs)
+#    • Grafana Dashboard (Prometheus + PG RO): http://127.0.0.1:3000
+#    • Prometheus Targets & Metrics:           http://127.0.0.1:9090
+#    Or query from CLI / export JSONL + GraphML to ./data/:
 make docker-stats
 make docker-search Q="onion privacy"
 make docker-export
@@ -116,6 +132,7 @@ uv run toroloco version
 | `toroloco tor-check` | Probe every configured Tor node's ControlPort (version, bootstrap %, built circuits) |
 | `toroloco stats` | Display aggregate crawl metrics and top crawled hosts from PostgreSQL |
 | `toroloco search` | Execute ranked full-text search across crawled pages using PostgreSQL's GIN `TSVECTOR` index |
+| `toroloco serve` | Launch the read-only FastAPI REST API (`/api/v1/*`, `/docs`) and offline Web Explorer UI |
 | `toroloco export` | Export crawled pages or directed host topology (`--format jsonl\|csv\|graphml\|dot`) |
 | `toroloco init-db` | Initialize PostgreSQL tables, partial indexes, and GIN full-text index |
 | `toroloco version` | Print version and active transport, storage, and safety guarantees |
@@ -131,6 +148,7 @@ uv run toroloco version
   - [ADR-0003: Native Async Tor Control Protocol Client](docs/adr/ADR-0003-native-async-tor-control-protocol.md)
   - [ADR-0004: PostgreSQL 17 Frontier (`SKIP LOCKED`), GIN FTS & Politeness](docs/adr/ADR-0004-postgresql-frontier-and-politeness.md)
   - [ADR-0005: Content Safety & Ethical Crawling Guardrails](docs/adr/ADR-0005-content-safety-and-ethical-crawling.md)
+  - [ADR-0006: Read-Only FastAPI Web Explorer & Grafana/Prometheus Stack](docs/adr/ADR-0006-web-explorer-and-observability-stack.md)
 
 ---
 

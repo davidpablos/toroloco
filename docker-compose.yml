@@ -1,13 +1,14 @@
-# ToroLoco Hardened Multi-Tor + PostgreSQL 17 Docker Compose Topology
+# ToroLoco Hardened Multi-Tor + PostgreSQL 17 + Explorer UI + Grafana/Prometheus Topology
 #
 # Security Architecture:
 #   - `crawler_internal` is marked `internal: true` (NO default gateway to the internet).
-#   - Both `crawler` and `postgres` ONLY attach to `crawler_internal`:
+#   - `crawler` and `postgres` ONLY attach to `crawler_internal`:
 #       * Direct IP/DNS leaks from the crawler are physically impossible at the kernel level.
 #       * PostgreSQL is never exposed to the host or public network.
 #   - Only `tor-1` and `tor-2` attach to `tor_egress`, acting as isolated Tor gateways.
-#   - PostgreSQL uses `FOR UPDATE SKIP LOCKED`, enabling safe horizontal scaling of multiple
-#     concurrent `crawler` containers sharing one frontier.
+#   - Optional UI (`web`, profile `ui`) and Observability (`grafana`, `prometheus`,
+#     `postgres-exporter`, profile `monitoring`) connect to PostgreSQL using the strictly
+#     READ-ONLY role (`toroloco_ro`), never touch `tor_egress`, and bind ONLY to 127.0.0.1.
 
 x-tor-service: &tor-common
   build:
@@ -39,6 +40,8 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-toroloco}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-toroloco_pg_change_me}
       POSTGRES_DB: ${POSTGRES_DB:-toroloco}
+      POSTGRES_RO_USER: ${POSTGRES_RO_USER:-toroloco_ro}
+      POSTGRES_RO_PASSWORD: ${POSTGRES_RO_PASSWORD:-toroloco_ro_change_me}
       PGDATA: /var/lib/postgresql/data/pgdata
     command:
       - "postgres"
@@ -52,6 +55,7 @@ services:
       - "synchronous_commit=off"
     volumes:
       - pg_data:/var/lib/postgresql/data
+      - ./docker/postgres/01-init-readonly.sh:/docker-entrypoint-initdb.d/01-init-readonly.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-toroloco} -d ${POSTGRES_DB:-toroloco}"]
       interval: 5s
@@ -102,18 +106,132 @@ services:
       TOROLOCO_BLOCKLIST_PATH: /app/examples/blocklist.txt
       TOROLOCO_LOG_LEVEL: ${TOROLOCO_LOG_LEVEL:-INFO}
       TOROLOCO_LOG_FORMAT: ${TOROLOCO_LOG_FORMAT:-json}
-      TOROLOCO_METRICS_PORT: ${TOROLOCO_METRICS_PORT:-0}
+      TOROLOCO_METRICS_PORT: ${TOROLOCO_METRICS_PORT:-9108}
     volumes:
       - ./data:/data:rw
       - ./examples:/app/examples:ro
     # Air-gapped: NO internet egress except via Tor SOCKS5h nodes on crawler_internal
     networks:
-      - crawler_internal
+      crawler_internal:
+        aliases:
+          - crawler
     profiles:
       - cli
 
+  # ── Optional Read-Only FastAPI Web Explorer UI (profile: ui) ─────────────────
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: toroloco-web
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: ["serve", "--host", "0.0.0.0", "--port", "8080"]
+    environment:
+      TOROLOCO_READONLY_DATABASE_URL: >-
+        postgresql://${POSTGRES_RO_USER:-toroloco_ro}:${POSTGRES_RO_PASSWORD:-toroloco_ro_change_me}@postgres:5432/${POSTGRES_DB:-toroloco}
+      TOROLOCO_LOG_LEVEL: ${TOROLOCO_LOG_LEVEL:-INFO}
+      TOROLOCO_LOG_FORMAT: ${TOROLOCO_LOG_FORMAT:-json}
+    ports:
+      - "127.0.0.1:${TOROLOCO_WEB_PORT:-8080}:8080"
+    networks:
+      - crawler_internal
+      - local_ui
+    profiles:
+      - ui
+
+  # ── Optional Prometheus + Postgres Exporter + Grafana (profile: monitoring) ──
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.16.0
+    container_name: toroloco-pg-exporter
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      DATA_SOURCE_URI: "postgres:5432/${POSTGRES_DB:-toroloco}?sslmode=disable"
+      DATA_SOURCE_USER: ${POSTGRES_RO_USER:-toroloco_ro}
+      DATA_SOURCE_PASS: ${POSTGRES_RO_PASSWORD:-toroloco_ro_change_me}
+    networks:
+      - crawler_internal
+    profiles:
+      - monitoring
+
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    container_name: toroloco-prometheus
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=30d"
+    volumes:
+      - ./docker/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:${TOROLOCO_PROMETHEUS_PORT:-9090}:9090"
+    networks:
+      - crawler_internal
+      - local_ui
+    profiles:
+      - monitoring
+
+  grafana:
+    image: grafana/grafana-oss:11.4.0
+    container_name: toroloco-grafana
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      prometheus:
+        condition: service_started
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-toroloco_grafana_change_me}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      POSTGRES_DB: ${POSTGRES_DB:-toroloco}
+      POSTGRES_RO_USER: ${POSTGRES_RO_USER:-toroloco_ro}
+      POSTGRES_RO_PASSWORD: ${POSTGRES_RO_PASSWORD:-toroloco_ro_change_me}
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./docker/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./docker/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "127.0.0.1:${TOROLOCO_GRAFANA_PORT:-3000}:3000"
+    networks:
+      - crawler_internal
+      - local_ui
+    profiles:
+      - monitoring
+
 volumes:
   pg_data:
+  prometheus_data:
+  grafana_data:
 
 networks:
   tor_egress:
@@ -121,3 +239,5 @@ networks:
   crawler_internal:
     driver: bridge
     internal: true
+  local_ui:
+    driver: bridge

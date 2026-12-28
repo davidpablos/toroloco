@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}{{ page.title or page.canonical_url }} · ToroLoco Explorer{% endblock %}
+{% block content %}
+<h1>{{ page.title or "(untitled page)" }}</h1>
+
+<div class="card">
+  <table class="kv-table">
+    <tbody>
+      <tr><th>Canonical URL</th><td class="mono">{{ page.canonical_url }}</td></tr>
+      <tr><th>Host</th><td class="mono"><a href="/hosts/{{ page.host }}">{{ page.host }}</a></td></tr>
+      <tr><th>HTTP Status / MIME</th><td><span class="badge badge-ok">{{ page.status_code }}</span> · <span class="mono">{{ page.content_type }}</span> ({{ page.content_length }} bytes)</td></tr>
+      <tr><th>Timing / Tor Node</th><td>{{ page.elapsed_ms }} ms total · {{ page.ttfb_ms }} ms TTFB · <span class="mono">{{ page.tor_node_name }}</span></td></tr>
+      <tr><th>Language / Server</th><td>{{ page.language or "-" }} · <span class="mono">{{ page.server_header or "-" }}</span> {% if page.powered_by_header %}({{ page.powered_by_header }}){% endif %}</td></tr>
+      <tr><th>Onion-Location</th><td class="mono">{{ page.onion_location or "-" }}</td></tr>
+      <tr><th>Fingerprints</th><td class="mono">SHA-256: {{ page.content_sha256 or "-" }}<br>SimHash: {{ page.simhash or "-" }} {% if page.is_near_duplicate %}<span class="badge badge-warn">NEAR DUPLICATE</span>{% endif %}</td></tr>
+      <tr><th>Meta Description</th><td>{{ page.meta_description or "-" }}</td></tr>
+      {% if page.headings %}
+      <tr><th>Headings</th><td>{{ page.headings | join(" · ") }}</td></tr>
+      {% endif %}
+      {% if page.redirect_chain %}
+      <tr><th>Redirect Chain</th><td class="mono">{{ page.redirect_chain | join(" -> ") }}</td></tr>
+      {% endif %}
+      <tr><th>Fetched At</th><td class="mono">{{ page.fetched_at }}</td></tr>
+    </tbody>
+  </table>
+</div>
+
+{% if page.text_content %}
+<div class="card">
+  <h2>Extracted Visible Text</h2>
+  <p>{{ page.text_content[:4000] }}</p>
+</div>
+{% endif %}
+
+<div class="two-col">
+  <div class="card">
+    <h2>Outbound Links ({{ page.outbound_links|length }})</h2>
+    <table>
+      <thead><tr><th>Target</th><th>Type</th><th>Anchor</th></tr></thead>
+      <tbody>
+        {% for link in page.outbound_links %}
+        <tr>
+          <td class="mono"><a href="/hosts/{{ link.target_host }}">{{ link.target_host }}</a><br><span class="muted">{{ link.target_canonical_url }}</span></td>
+          <td><span class="badge badge-onion">{{ link.link_type }}</span></td>
+          <td>{{ link.anchor_text or "-" }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="3" class="muted">No outbound links recorded.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="card">
+    <h2>Inbound Links ({{ page.inbound_links|length }})</h2>
+    <table>
+      <thead><tr><th>Source</th><th>Anchor</th></tr></thead>
+      <tbody>
+        {% for link in page.inbound_links %}
+        <tr>
+          <td class="mono"><a href="/hosts/{{ link.source_host }}">{{ link.source_host }}</a><br><span class="muted">{{ link.source_canonical_url }}</span></td>
+          <td>{{ link.anchor_text or "-" }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="2" class="muted">No inbound links recorded yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

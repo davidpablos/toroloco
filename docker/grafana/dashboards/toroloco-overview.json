@@ -1,0 +1,193 @@
+{
+  "uid": "toroloco-overview",
+  "title": "ToroLoco — Tor Crawler & PostgreSQL Overview",
+  "tags": ["toroloco", "tor", "crawler", "postgres"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "15s",
+  "time": { "from": "now-6h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Inventory Summary (PostgreSQL Read-Only)",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "collapsed": false
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Pages Stored",
+      "datasource": { "type": "postgres", "uid": "postgres-ro" },
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 1 },
+      "targets": [{ "refId": "A", "format": "table", "rawSql": "SELECT COUNT(*) AS pages FROM pages;" }]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Unique Hosts",
+      "datasource": { "type": "postgres", "uid": "postgres-ro" },
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 1 },
+      "targets": [{ "refId": "A", "format": "table", "rawSql": "SELECT COUNT(*) AS hosts FROM hosts;" }]
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Directed Graph Edges",
+      "datasource": { "type": "postgres", "uid": "postgres-ro" },
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 1 },
+      "targets": [{ "refId": "A", "format": "table", "rawSql": "SELECT COUNT(*) AS links FROM links;" }]
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "Frontier Pending",
+      "datasource": { "type": "postgres", "uid": "postgres-ro" },
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 1 },
+      "targets": [{ "refId": "A", "format": "table", "rawSql": "SELECT COUNT(*) AS pending FROM frontier WHERE status = 'pending';" }]
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Avg Fetch Latency (ms)",
+      "datasource": { "type": "postgres", "uid": "postgres-ro" },
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 1 },
+      "targets": [{ "refId": "A", "format": "table", "rawSql": "SELECT COALESCE(ROUND(AVG(elapsed_ms)::numeric, 1), 0) AS avg_ms FROM pages;" }]
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Near-Duplicate Pages",
+      "datasource": { "type": "postgres", "uid": "postgres-ro" },
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 1 },
+      "targets": [{ "refId": "A", "format": "table", "rawSql": "SELECT COUNT(*) AS near_dups FROM pages WHERE is_near_duplicate;" }]
+    },
+    {
+      "id": 10,
+      "type": "row",
+      "title": "Live Crawler Telemetry (Prometheus)",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 5 },
+      "collapsed": false
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Crawl Throughput (pages/min by status class)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 6 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (status_class) (rate(toroloco_pages_fetched_total[1m]) * 60)",
+          "legendFormat": "{{status_class}}"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Tor Fetch Latency p50 / p95 (seconds)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 6 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum(rate(toroloco_fetch_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p50"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum(rate(toroloco_fetch_duration_seconds_bucket[5m])) by (le))",
+          "legendFormat": "p95"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Active Workers vs Frontier Queue",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 13 },
+      "targets": [
+        { "refId": "A", "expr": "toroloco_active_workers", "legendFormat": "active workers" },
+        { "refId": "B", "expr": "toroloco_frontier_pending", "legendFormat": "frontier pending" }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Skips, Failures & Circuit Rotations (NEWNYM)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 13 },
+      "targets": [
+        { "refId": "A", "expr": "sum by (reason) (increase(toroloco_pages_skipped_total[5m]))", "legendFormat": "skip:{{reason}}" },
+        { "refId": "B", "expr": "sum by (reason) (increase(toroloco_pages_failed_total[5m]))", "legendFormat": "fail:{{reason}}" },
+        { "refId": "C", "expr": "increase(toroloco_circuits_rotated_total[5m])", "legendFormat": "NEWNYM rotations" }
+      ]
+    },
+    {
+      "id": 20,
+      "type": "row",
+      "title": "Deep Crawl & Topology Analytics (PostgreSQL Read-Only)",
+      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 20 },
+      "collapsed": false
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Pages Indexed Over Time",
+      "datasource": { "type": "postgres", "uid": "postgres-ro" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 21 },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "time_series",
+          "rawSql": "SELECT date_trunc('minute', fetched_at) AS time, COUNT(*) AS pages FROM pages WHERE $__timeFilter(fetched_at) GROUP BY 1 ORDER BY 1;"
+        }
+      ]
+    },
+    {
+      "id": 22,
+      "type": "barchart",
+      "title": "Web Server Fingerprint (Top 12)",
+      "datasource": { "type": "postgres", "uid": "postgres-ro" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 21 },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT COALESCE(server_header, 'unknown') AS server, COUNT(DISTINCT host) AS hosts FROM pages GROUP BY 1 ORDER BY 2 DESC LIMIT 12;"
+        }
+      ]
+    },
+    {
+      "id": 23,
+      "type": "table",
+      "title": "Top .onion Authority (Referring Hosts)",
+      "datasource": { "type": "postgres", "uid": "postgres-ro" },
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 29 },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT target_host, COUNT(DISTINCT source_host) AS referring_hosts, COUNT(*) AS total_links FROM links WHERE link_type = 'external_onion' GROUP BY target_host ORDER BY referring_hosts DESC LIMIT 25;"
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "type": "table",
+      "title": "Host Uptime & Latency",
+      "datasource": { "type": "postgres", "uid": "postgres-ro" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 29 },
+      "targets": [
+        {
+          "refId": "A",
+          "format": "table",
+          "rawSql": "SELECT host, total_requests, ROUND(100.0 * success_count / GREATEST(total_requests, 1), 1) AS uptime_pct, ROUND(avg_latency_ms::numeric, 1) AS avg_ms, last_status_code FROM hosts ORDER BY total_requests DESC LIMIT 25;"
+        }
+      ]
+    }
+  ]
+}

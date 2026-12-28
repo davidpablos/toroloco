@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Hosts · ToroLoco Explorer{% endblock %}
+{% block content %}
+<h1>Host Intelligence &amp; Authority</h1>
+
+<div class="card">
+  <table>
+    <thead>
+      <tr>
+        <th>Host</th>
+        <th>Referring Hosts</th>
+        <th>Pages</th>
+        <th>Uptime %</th>
+        <th>Requests (OK / Err)</th>
+        <th>Avg Latency</th>
+        <th>Last Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for h in hosts %}
+      <tr>
+        <td class="mono">
+          <a href="/hosts/{{ h.host }}">{{ h.host }}</a>
+          {% if h.host.endswith('.onion') %}<span class="badge badge-onion">v3</span>{% endif %}
+        </td>
+        <td><strong>{{ h.referring_hosts }}</strong></td>
+        <td>{{ h.page_count }}</td>
+        <td><span class="badge {% if h.uptime_pct >= 80 %}badge-ok{% elif h.uptime_pct >= 40 %}badge-warn{% else %}badge-err{% endif %}">{{ h.uptime_pct }}%</span></td>
+        <td>{{ h.total_requests }} ({{ h.success_count }} / {{ h.error_count }})</td>
+        <td>{{ h.avg_latency_ms }} ms</td>
+        <td>{{ h.last_status_code or "-" }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="7" class="muted">No hosts observed yet.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

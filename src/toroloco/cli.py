@@ -407,5 +407,35 @@ def export(
     asyncio.run(_run())
 
 
+@app.command()
+def serve(
+    host: Annotated[str, typer.Option("--host", help="Bind host address.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option("--port", help="Bind port.")] = 8080,
+    config: Annotated[Path | None, typer.Option("--config", "-c", help="YAML config path.")] = None,
+    dsn: Annotated[
+        str | None, typer.Option("--dsn", help="Read-only PostgreSQL connection DSN.")
+    ] = None,
+) -> None:
+    """Launch the read-only FastAPI REST API and air-gapped Web Explorer UI."""
+    import uvicorn
+
+    from toroloco.web.app import create_app
+
+    cfg = _load_config(config, dsn)
+    if dsn is not None:
+        cfg.storage.readonly_database_url = dsn
+
+    configure_logging(
+        level=cfg.observability.log_level,
+        log_format=cfg.observability.log_format,
+    )
+    console.print(
+        f"[bold magenta]ToroLoco Explorer[/bold magenta] listening on "
+        f"[cyan]http://{host}:{port}[/cyan] (OpenAPI docs at /docs)"
+    )
+    web_app = create_app(config=cfg)
+    uvicorn.run(web_app, host=host, port=port, log_level=cfg.observability.log_level.lower())
+
+
 if __name__ == "__main__":
     app()

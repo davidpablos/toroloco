@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}ToroLoco Explorer{% endblock %}</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      ToroLoco <small>v{{ version }} · Air-Gapped Read-Only Explorer</small>
+    </div>
+    <nav>
+      <a href="/" class="{% if active_nav == 'overview' %}active{% endif %}">Overview</a>
+      <a href="/search" class="{% if active_nav == 'search' %}active{% endif %}">Search &amp; Pages</a>
+      <a href="/hosts" class="{% if active_nav == 'hosts' %}active{% endif %}">Hosts</a>
+      <a href="/graph" class="{% if active_nav == 'graph' %}active{% endif %}">Topology Graph</a>
+      <a href="/frontier" class="{% if active_nav == 'frontier' %}active{% endif %}">Frontier</a>
+      <a href="/docs" target="_blank" rel="noopener">API Docs</a>
+    </nav>
+  </header>
+  <main class="container">
+    {% block content %}{% endblock %}
+  </main>
+</body>
+</html>

@@ -68,6 +68,10 @@ class StorageSettings(BaseModel):
         default="postgresql://toroloco:toroloco_dev_change_me@postgres:5432/toroloco",
         min_length=1,
     )
+    readonly_database_url: str | None = Field(
+        default=None,
+        description="Optional read-only PostgreSQL DSN used by Web Explorer API.",
+    )
     pool_min_size: int = Field(default=2, ge=1, le=64)
     pool_max_size: int = Field(default=16, ge=1, le=128)
     stale_lease_seconds: int = Field(default=900, ge=10, le=86400)
@@ -164,6 +168,8 @@ class AppConfig(BaseModel):
 
         if database_url := os.getenv("TOROLOCO_DATABASE_URL"):
             data["storage"]["database_url"] = database_url
+        if readonly_url := os.getenv("TOROLOCO_READONLY_DATABASE_URL"):
+            data["storage"]["readonly_database_url"] = readonly_url
         if pool_max := os.getenv("TOROLOCO_DB_POOL_MAX_SIZE"):
             data["storage"]["pool_max_size"] = int(pool_max)
         if storage_mode := os.getenv("TOROLOCO_STORAGE_MODE"):

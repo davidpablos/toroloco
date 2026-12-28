@@ -34,6 +34,10 @@ src/toroloco/
 └── observability/
     ├── logging.py           # structlog JSON / colored console structured logging
     └── metrics.py           # Isolated Prometheus CollectorRegistry + /metrics HTTP server
+└── web/
+    ├── app.py               # Read-only FastAPI REST API (/api/v1/*) + offline Jinja2 Explorer UI
+    ├── templates/           # Zero-CDN HTML templates (overview, search, hosts, graph, frontier)
+    └── static/              # Self-contained dark CSS + HTML5 Canvas force-directed graph explorer
 ```
 
 ### Request Lifecycle
@@ -164,7 +168,16 @@ Inspect the database directly inside the isolated container via `make docker-psq
 make docker-search Q='"onion service" privacy -spam'
 ```
 
-### Visualizing the Onion Graph
+### Visualizing the Onion Graph & Live Dashboards
+
+You have three complementary ways to explore and monitor crawls:
+
+1. **FastAPI Web Explorer (`make docker-up-ui` -> `http://127.0.0.1:8080`)**:
+   - Interactive GIN full-text search (`/search`), page dossiers (`/pages/{id}`), host authority & mirror detection (`/hosts`, `/hosts/{host}`), frontier audit (`/frontier`), interactive HTML5 Canvas topology graph (`/graph`), and REST API (`/api/v1/*`, OpenAPI docs at `/docs`).
+   - Runs as PostgreSQL read-only role `toroloco_ro` with strict CSP (`default-src 'self'; img-src 'none'`) and zero external CDNs.
+2. **Grafana + Prometheus (`make docker-up-monitoring` -> `http://127.0.0.1:3000` & `:9090`)**:
+   - Pre-provisioned `ToroLoco — Tor Crawler & PostgreSQL Overview` dashboard combining live Prometheus telemetry (`crawler:9108` + `postgres-exporter:9187`) with read-only PostgreSQL SQL analytics (`toroloco_ro`).
+3. **Offline Graph Exports (`make docker-export`)**:
 ```bash
 # Export JSONL + GraphML (Gephi / NetworkX / Cytoscape) into ./data/
 make docker-export

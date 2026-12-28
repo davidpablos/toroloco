@@ -1,0 +1,23 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: "toroloco-crawler"
+    scrape_interval: 10s
+    static_configs:
+      - targets: ["crawler:9108"]
+        labels:
+          service: "toroloco"
+
+  - job_name: "postgres-exporter"
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["postgres-exporter:9187"]
+        labels:
+          service: "postgres"
+
+  - job_name: "prometheus"
+    scrape_interval: 30s
+    static_configs:
+      - targets: ["127.0.0.1:9090"]

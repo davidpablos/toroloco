@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Search & Pages · ToroLoco Explorer{% endblock %}
+{% block content %}
+<h1>Search &amp; Browse Indexed Pages</h1>
+
+<div class="card">
+  <form method="get" action="/search" class="filter-bar">
+    <input type="text" name="q" value="{{ q }}" placeholder='Full-text query (e.g. "onion service" privacy -spam)'>
+    <input type="text" name="host" value="{{ host }}" placeholder="Filter by exact host">
+    <input type="text" name="status_code" value="{{ status_code }}" placeholder="HTTP status (e.g. 200)" style="min-width:130px">
+    <input type="text" name="language" value="{{ language }}" placeholder="Lang (e.g. en)" style="min-width:110px">
+    <button type="submit">Search</button>
+  </form>
+  <div class="muted">
+    {% if mode == 'fts' %}
+      PostgreSQL GIN Full-Text Search returned <strong>{{ total }}</strong> ranked results for <code>{{ q }}</code>.
+    {% else %}
+      Showing <strong>{{ results|length }}</strong> of <strong>{{ total }}</strong> pages.
+    {% endif %}
+  </div>
+</div>
+
+<div class="card">
+  <table>
+    <thead>
+      <tr>
+        {% if mode == 'fts' %}<th>Rank</th>{% endif %}
+        <th>Title</th>
+        <th>Host / URL</th>
+        <th>Status</th>
+        <th>Latency</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in results %}
+      <tr>
+        {% if mode == 'fts' %}<td class="mono">{{ row.rank }}</td>{% endif %}
+        <td>
+          <a href="/pages/{{ row.id }}"><strong>{{ row.title or "(untitled)" }}</strong></a>
+          {% if row.meta_description %}
+          <div class="muted">{{ row.meta_description[:160] }}</div>
+          {% endif %}
+        </td>
+        <td class="mono">
+          <a href="/hosts/{{ row.host }}">{{ row.host }}</a><br>
+          <span class="muted">{{ row.canonical_url }}</span>
+        </td>
+        <td><span class="badge {% if row.status_code < 400 %}badge-ok{% else %}badge-err{% endif %}">{{ row.status_code }}</span></td>
+        <td>{{ row.elapsed_ms }} ms</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="5" class="muted">No matching pages found.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

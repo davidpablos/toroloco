@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Frontier Audit · ToroLoco Explorer{% endblock %}
+{% block content %}
+<h1>Frontier Queue &amp; Audit Log</h1>
+
+<div class="card">
+  <form method="get" action="/frontier" class="filter-bar">
+    <select name="status">
+      <option value="" {% if not status_filter %}selected{% endif %}>All statuses</option>
+      <option value="pending" {% if status_filter == 'pending' %}selected{% endif %}>pending</option>
+      <option value="in_progress" {% if status_filter == 'in_progress' %}selected{% endif %}>in_progress</option>
+      <option value="done" {% if status_filter == 'done' %}selected{% endif %}>done</option>
+      <option value="failed" {% if status_filter == 'failed' %}selected{% endif %}>failed</option>
+      <option value="skipped" {% if status_filter == 'skipped' %}selected{% endif %}>skipped</option>
+    </select>
+    <button type="submit">Filter</button>
+  </form>
+
+  <table>
+    <thead>
+      <tr><th>ID</th><th>URL</th><th>Depth</th><th>Status</th><th>Retries</th><th>Reason</th></tr>
+    </thead>
+    <tbody>
+      {% for item in items %}
+      <tr>
+        <td class="mono">{{ item.id }}</td>
+        <td class="mono">{{ item.canonical_url }}</td>
+        <td>{{ item.depth }}</td>
+        <td>
+          <span class="badge {% if item.status == 'done' %}badge-ok{% elif item.status == 'failed' %}badge-err{% elif item.status == 'skipped' %}badge-warn{% else %}badge-onion{% endif %}">
+            {{ item.status }}
+          </span>
+        </td>
+        <td>{{ item.retries }}</td>
+        <td class="mono muted">{{ item.error_reason or "-" }}</td>
+      </tr>
+      {% else %}
+      <tr><td colspan="6" class="muted">No frontier entries match this filter.</td></tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

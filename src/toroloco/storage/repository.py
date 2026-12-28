@@ -64,6 +64,34 @@ class CrawlRepository(Protocol):
 
     async def search_pages(self, query: str, limit: int = 20) -> list[dict[str, Any]]: ...
 
+    async def list_pages(
+        self,
+        host: str | None = None,
+        status_code: int | None = None,
+        language: str | None = None,
+        near_duplicate: bool | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[dict[str, Any]], int]: ...
+
+    async def get_page_detail(self, page_id: int) -> dict[str, Any] | None: ...
+
+    async def list_hosts(
+        self, limit: int = 50, offset: int = 0, min_requests: int = 0
+    ) -> list[dict[str, Any]]: ...
+
+    async def get_host_detail(self, host: str) -> dict[str, Any] | None: ...
+
+    async def get_host_graph(
+        self, limit_edges: int = 250, link_type: str | None = None
+    ) -> dict[str, Any]: ...
+
+    async def list_runs(self, limit: int = 20) -> list[dict[str, Any]]: ...
+
+    async def list_frontier(
+        self, status: str | None = None, limit: int = 50
+    ) -> list[dict[str, Any]]: ...
+
     async def fetch_all_pages(self) -> list[dict[str, Any]]: ...
 
     async def fetch_all_links(self) -> list[dict[str, Any]]: ...

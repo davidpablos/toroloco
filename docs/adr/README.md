@@ -9,3 +9,4 @@ This directory captures the major architectural, security, and engineering decis
 | [ADR-0003](ADR-0003-native-async-tor-control-protocol.md) | Native Async Tor Control Protocol v1 Client | Accepted |
 | [ADR-0004](ADR-0004-postgresql-frontier-and-politeness.md) | PostgreSQL 17 Frontier (`SKIP LOCKED`), GIN Full-Text Search & Politeness | Accepted |
 | [ADR-0005](ADR-0005-content-safety-and-ethical-crawling.md) | Content Safety, SSRF Guardrails & Ethical Crawling Defaults | Accepted |
+| [ADR-0006](ADR-0006-web-explorer-and-observability-stack.md) | Read-Only FastAPI Web Explorer & Grafana/Prometheus Observability Stack | Accepted |

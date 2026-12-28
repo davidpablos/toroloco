@@ -153,10 +153,12 @@ async def test_postgres_repository_queries_skip_locked_unnest_and_fts(
     fake_conn.fetch_results.append(
         [
             {
+                "id": 1,
                 "canonical_url": "http://a.onion/",
                 "host": "a.onion",
                 "title": "Onion A",
                 "meta_description": "Desc",
+                "language": "en",
                 "status_code": 200,
                 "elapsed_ms": 120.0,
                 "fetched_at": datetime.now(UTC),
@@ -166,10 +168,27 @@ async def test_postgres_repository_queries_skip_locked_unnest_and_fts(
     )
     results = await repo.search_pages("onion")
     assert len(results) == 1
+    assert results[0]["id"] == 1
     assert "websearch_to_tsquery" in fake_conn.executed[-1][0]
 
     await repo.close()
     assert fake_pool.closed is True
+
+
+async def test_postgres_repository_read_only_skips_ddl(monkeypatch: pytest.MonkeyPatch) -> None:
+    fake_conn = _FakeAsyncpgConnection()
+    fake_conn.fetchval_results.append(1)
+    fake_pool = _FakeAsyncpgPool(fake_conn)
+    monkeypatch.setattr("asyncpg.create_pool", AsyncMock(return_value=fake_pool))
+
+    repo = PostgresCrawlRepository(
+        dsn="postgresql://toroloco_ro:pw@postgres:5432/toroloco",
+        read_only=True,
+    )
+    await repo.initialize()
+    assert len(fake_conn.executed) == 1
+    assert fake_conn.executed[0][0] == "SELECT 1"
+    await repo.close()
 
 
 @pytest.mark.skipif(

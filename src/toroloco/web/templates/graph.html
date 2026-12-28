@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}Topology Graph · ToroLoco Explorer{% endblock %}
+{% block content %}
+<h1>Interactive Onion Topology Graph</h1>
+
+<div class="card">
+  <div class="filter-bar">
+    <select id="graph-link-type">
+      <option value="">All cross-host links</option>
+      <option value="external_onion">External .onion links only</option>
+      <option value="external_clearnet">External clearnet links only</option>
+    </select>
+    <input type="number" id="graph-limit" value="200" min="10" max="1500" style="width:110px">
+    <button type="button" id="graph-reload">Reload Graph</button>
+    <span id="graph-status" class="muted"></span>
+  </div>
+  <canvas id="graph-canvas"></canvas>
+  <div class="legend">
+    <span><span class="dot dot-onion"></span>.onion v3 host</span>
+    <span><span class="dot dot-clearnet"></span>Clearnet host</span>
+    <span>Drag to pan · Scroll to zoom · Click any node to open host dossier</span>
+  </div>
+  <div id="graph-selected" style="margin-top:10px;"></div>
+</div>
+
+<script src="/static/graph.js"></script>
+{% endblock %}
