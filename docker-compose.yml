@@ -1,0 +1,82 @@
+# ToroLoco Hardened Multi-Tor Docker Compose Topology
+#
+# Security Architecture:
+#   - `crawler_internal` is marked `internal: true` (NO default gateway to the internet).
+#   - The `crawler` container ONLY attaches to `crawler_internal`, making direct IP/DNS
+#     leaks physically impossible at the Linux network namespace level.
+#   - Only `tor-1` and `tor-2` attach to `tor_egress`, acting as isolated Tor gateways.
+#   - All containers run non-root, read-only rootfs, cap_drop: ALL, no-new-privileges.
+
+x-tor-service: &tor-common
+  build:
+    context: .
+    dockerfile: docker/tor/Dockerfile
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  environment:
+    TOR_CONTROL_PASSWORD: ${TOROLOCO_TOR_CONTROL_PASSWORD:-toroloco_dev_change_me}
+  networks:
+    - tor_egress
+    - crawler_internal
+
+services:
+  tor-1:
+    <<: *tor-common
+    container_name: toroloco-tor-1
+
+  tor-2:
+    <<: *tor-common
+    container_name: toroloco-tor-2
+
+  crawler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: toroloco-crawler
+    depends_on:
+      tor-1:
+        condition: service_healthy
+      tor-2:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      TOROLOCO_TOR_NODES: "tor-1:9050:9051,tor-2:9050:9051"
+      TOROLOCO_TOR_CONTROL_PASSWORD: ${TOROLOCO_TOR_CONTROL_PASSWORD:-toroloco_dev_change_me}
+      TOROLOCO_DB_PATH: /data/toroloco.db
+      TOROLOCO_STORAGE_MODE: ${TOROLOCO_STORAGE_MODE:-metadata_only}
+      TOROLOCO_SCOPE: ${TOROLOCO_SCOPE:-onion_only}
+      TOROLOCO_MAX_CONCURRENCY: ${TOROLOCO_MAX_CONCURRENCY:-8}
+      TOROLOCO_MAX_DEPTH: ${TOROLOCO_MAX_DEPTH:-2}
+      TOROLOCO_MAX_PAGES: ${TOROLOCO_MAX_PAGES:-200}
+      TOROLOCO_PER_HOST_DELAY: ${TOROLOCO_PER_HOST_DELAY:-3.0}
+      TOROLOCO_BLOCKLIST_PATH: /app/examples/blocklist.txt
+      TOROLOCO_LOG_LEVEL: ${TOROLOCO_LOG_LEVEL:-INFO}
+      TOROLOCO_LOG_FORMAT: ${TOROLOCO_LOG_FORMAT:-json}
+      TOROLOCO_METRICS_PORT: ${TOROLOCO_METRICS_PORT:-0}
+    volumes:
+      - ./data:/data:rw
+      - ./examples:/app/examples:ro
+    # Air-gapped: NO internet egress except via Tor SOCKS5h nodes on crawler_internal
+    networks:
+      - crawler_internal
+    profiles:
+      - cli
+
+networks:
+  tor_egress:
+    driver: bridge
+  crawler_internal:
+    driver: bridge
+    internal: true

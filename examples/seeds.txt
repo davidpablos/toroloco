@@ -1,0 +1,14 @@
+# Example public, legitimate v3 .onion seeds (major news, FOSS & privacy projects)
+# Lines starting with '#' are ignored.
+
+# The Tor Project
+http://2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion/
+
+# DuckDuckGo Onion
+https://duckduckgogg42xjoc72x3sjasowoarfbgcmvfimaftt6twagswzczad.onion/
+
+# ProPublica
+https://p53lf57qovyuvwsc6xnrppypx3vtiar7l33c7c3244u44l3k43a244ad.onion/
+
+# Debian Onion Services directory
+http://2s4yqjx5ul6okpp3f2gaunr2syex5jgbfpfvhjbbjwnrsvbk5v3qbid.onion/

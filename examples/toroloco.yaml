@@ -1,0 +1,48 @@
+# Example YAML configuration for ToroLoco
+# Usage: toroloco crawl --config examples/toroloco.yaml --seeds examples/seeds.txt
+
+storage:
+  db_path: ./data/toroloco.db
+  mode: metadata_only # metadata_only | text_and_metadata
+
+scope:
+  mode: onion_only # onion_only | clearnet_via_tor | both
+  max_depth: 2
+  max_pages: 500
+  allow_subdomains: true
+  allowed_domains: []
+  blocklist_path: examples/blocklist.txt
+
+crawler:
+  max_concurrency: 8
+  max_per_host_concurrency: 1
+  request_timeout_seconds: 35.0
+  connect_timeout_seconds: 15.0
+  max_response_bytes: 2097152 # 2 MiB hard streaming cap
+  max_redirects: 5
+  max_retries: 2
+  retry_backoff_base: 2.0
+  user_agent: "ToroLoco/0.1 (+https://github.com/davidpablos/toroloco; research-crawler)"
+  respect_robots_txt: true
+  per_host_delay_seconds: 3.0
+  host_failure_threshold: 3
+  host_cooldown_seconds: 300.0
+  simhash_near_dup_threshold: 3
+
+tor:
+  verify_on_startup: true
+  rotate_every_n_requests: 50
+  rotate_on_status_codes: [403, 429, 503]
+  newnym_min_interval_seconds: 10.5
+  nodes:
+    - name: tor-1
+      socks_host: 127.0.0.1
+      socks_port: 9050
+      control_host: 127.0.0.1
+      control_port: 9051
+      control_password: toroloco_dev_change_me
+
+observability:
+  log_level: INFO
+  log_format: console # console | json
+  metrics_port: 0 # set >0 (e.g. 9108) to expose Prometheus /metrics
