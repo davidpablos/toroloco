@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import aiohttp
 from aiohttp import web
 
@@ -19,7 +17,7 @@ from toroloco.config.settings import (
 )
 from toroloco.crawler import CrawlerEngine, TorHttpFetcher
 from toroloco.safety import Blocklist, UrlSafetyPolicy
-from toroloco.storage import CrawlDatabase
+from toroloco.storage import InMemoryCrawlRepository
 from toroloco.tor import TorPool
 
 
@@ -112,14 +110,13 @@ async def _start_test_site() -> tuple[web.AppRunner, str]:
     return runner, f"http://127.0.0.1:{port}"
 
 
-async def test_end_to_end_crawl_with_safety_guardrails(tmp_path: Path) -> None:
+async def test_end_to_end_crawl_with_safety_guardrails() -> None:
     runner, base_url = await _start_test_site()
     session = aiohttp.ClientSession()
 
     try:
-        db_path = tmp_path / "crawl.db"
         cfg = AppConfig(
-            storage=StorageSettings(db_path=db_path, mode=StorageMode.METADATA_ONLY),
+            storage=StorageSettings(mode=StorageMode.METADATA_ONLY),
             scope=ScopeSettings(
                 mode=CrawlScopeMode.BOTH,
                 max_depth=2,
@@ -146,25 +143,23 @@ async def test_end_to_end_crawl_with_safety_guardrails(tmp_path: Path) -> None:
         tor_pool.nodes[0].session = session
 
         blocklist = Blocklist(keywords={"forbidden_payload"})
-        # Use a dedicated policy for TorHttpFetcher that still blocks 169.254.169.254 via blocklist
+        # Block cloud metadata IP via blocklist even though allow_private_hosts=True for loopback
         blocklist.hosts.add("169.254.169.254")
         policy = UrlSafetyPolicy(cfg.scope, cfg.crawler, blocklist)
         fetcher = TorHttpFetcher(tor_pool, policy, cfg.crawler)
+        repo = InMemoryCrawlRepository(storage_mode=StorageMode.METADATA_ONLY)
 
         engine = CrawlerEngine(
             config=cfg,
+            repo=repo,
             tor_pool=tor_pool,
             fetcher=fetcher,
             blocklist=blocklist,
         )
         stats = await engine.run(seeds=[f"{base_url}/"])
 
-        # Inspect database results
-        db = CrawlDatabase(db_path)
-        await db.initialize()
-        pages = await db.fetch_all_pages()
-        summary = await db.get_summary_stats()
-        await db.close()
+        pages = await repo.fetch_all_pages()
+        summary = await repo.get_summary_stats()
 
         crawled_urls = {p["canonical_url"] for p in pages}
         assert f"{base_url}/" in crawled_urls

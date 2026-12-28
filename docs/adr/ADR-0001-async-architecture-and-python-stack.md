@@ -13,7 +13,7 @@ Crawling over Tor is overwhelmingly I/O-bound with high, erratic tail latencies 
 
 ## Decision
 
-We chose **Python 3.12+** with native **`asyncio`**, **`aiohttp` + `aiohttp-socks`**, **`aiosqlite`**, **`BeautifulSoup4` + `lxml`**, **`Pydantic v2`**, **`Typer` + `Rich`**, **`structlog`**, and **`uv`** for environment management.
+We chose **Python 3.12+** with native **`asyncio`**, **`aiohttp` + `aiohttp-socks`**, **`asyncpg`** (PostgreSQL), **`BeautifulSoup4` + `lxml`**, **`Pydantic v2`**, **`Typer` + `Rich`**, **`structlog`**, and **`uv`** for environment management.
 
 ## Alternatives Considered
 

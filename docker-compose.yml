@@ -1,11 +1,13 @@
-# ToroLoco Hardened Multi-Tor Docker Compose Topology
+# ToroLoco Hardened Multi-Tor + PostgreSQL 17 Docker Compose Topology
 #
 # Security Architecture:
 #   - `crawler_internal` is marked `internal: true` (NO default gateway to the internet).
-#   - The `crawler` container ONLY attaches to `crawler_internal`, making direct IP/DNS
-#     leaks physically impossible at the Linux network namespace level.
+#   - Both `crawler` and `postgres` ONLY attach to `crawler_internal`:
+#       * Direct IP/DNS leaks from the crawler are physically impossible at the kernel level.
+#       * PostgreSQL is never exposed to the host or public network.
 #   - Only `tor-1` and `tor-2` attach to `tor_egress`, acting as isolated Tor gateways.
-#   - All containers run non-root, read-only rootfs, cap_drop: ALL, no-new-privileges.
+#   - PostgreSQL uses `FOR UPDATE SKIP LOCKED`, enabling safe horizontal scaling of multiple
+#     concurrent `crawler` containers sharing one frontier.
 
 x-tor-service: &tor-common
   build:
@@ -20,12 +22,45 @@ x-tor-service: &tor-common
   security_opt:
     - no-new-privileges:true
   environment:
-    TOR_CONTROL_PASSWORD: ${TOROLOCO_TOR_CONTROL_PASSWORD:-toroloco_dev_change_me}
+    TOR_CONTROL_PASSWORD: ${TOROLOCO_TOR_CONTROL_PASSWORD:-toroloco_tor_change_me}
   networks:
     - tor_egress
     - crawler_internal
 
 services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: toroloco-postgres
+    restart: unless-stopped
+    shm_size: 256m
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-toroloco}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-toroloco_pg_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-toroloco}
+      PGDATA: /var/lib/postgresql/data/pgdata
+    command:
+      - "postgres"
+      - "-c"
+      - "shared_buffers=256MB"
+      - "-c"
+      - "work_mem=16MB"
+      - "-c"
+      - "max_connections=100"
+      - "-c"
+      - "synchronous_commit=off"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-toroloco} -d ${POSTGRES_DB:-toroloco}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    # Isolated: NO host port exposure, NO internet egress
+    networks:
+      - crawler_internal
+
   tor-1:
     <<: *tor-common
     container_name: toroloco-tor-1
@@ -38,8 +73,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: toroloco-crawler
     depends_on:
+      postgres:
+        condition: service_healthy
       tor-1:
         condition: service_healthy
       tor-2:
@@ -52,9 +88,11 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
+      TOROLOCO_DATABASE_URL: >-
+        postgresql://${POSTGRES_USER:-toroloco}:${POSTGRES_PASSWORD:-toroloco_pg_change_me}@postgres:5432/${POSTGRES_DB:-toroloco}
+      TOROLOCO_DB_POOL_MAX_SIZE: ${TOROLOCO_DB_POOL_MAX_SIZE:-16}
       TOROLOCO_TOR_NODES: "tor-1:9050:9051,tor-2:9050:9051"
-      TOROLOCO_TOR_CONTROL_PASSWORD: ${TOROLOCO_TOR_CONTROL_PASSWORD:-toroloco_dev_change_me}
-      TOROLOCO_DB_PATH: /data/toroloco.db
+      TOROLOCO_TOR_CONTROL_PASSWORD: ${TOROLOCO_TOR_CONTROL_PASSWORD:-toroloco_tor_change_me}
       TOROLOCO_STORAGE_MODE: ${TOROLOCO_STORAGE_MODE:-metadata_only}
       TOROLOCO_SCOPE: ${TOROLOCO_SCOPE:-onion_only}
       TOROLOCO_MAX_CONCURRENCY: ${TOROLOCO_MAX_CONCURRENCY:-8}
@@ -73,6 +111,9 @@ services:
       - crawler_internal
     profiles:
       - cli
+
+volumes:
+  pg_data:
 
 networks:
   tor_egress:

@@ -1,4 +1,4 @@
-"""Rich Typer CLI for operating ToroLoco crawls, Tor diagnostics, stats, and exports."""
+"""Rich Typer CLI for operating ToroLoco crawls, Tor diagnostics, search, stats, and exports."""
 
 from __future__ import annotations
 
@@ -20,13 +20,13 @@ from toroloco.config.settings import AppConfig, CrawlScopeMode, StorageMode
 from toroloco.crawler.engine import CrawlerEngine
 from toroloco.models import CrawlStats, utc_now
 from toroloco.observability.logging import configure_logging
-from toroloco.storage.database import CrawlDatabase
 from toroloco.storage.exporters import (
     export_host_graph_dot,
     export_host_graph_graphml,
     export_pages_csv,
     export_pages_jsonl,
 )
+from toroloco.storage.postgres import PostgresCrawlRepository
 from toroloco.tor.pool import TorPool
 
 app = typer.Typer(
@@ -44,10 +44,11 @@ class ExportFormat(StrEnum):
     DOT = "dot"
 
 
-def _load_config(config_path: Path | None) -> AppConfig:
-    if config_path is not None:
-        return AppConfig.from_yaml(config_path)
-    return AppConfig.from_env()
+def _load_config(config_path: Path | None, dsn: str | None = None) -> AppConfig:
+    cfg = AppConfig.from_yaml(config_path) if config_path is not None else AppConfig.from_env()
+    if dsn is not None:
+        cfg.storage.database_url = dsn
+    return cfg
 
 
 def _render_tui_panel(stats: CrawlStats, tor_pool: TorPool) -> Panel:
@@ -79,15 +80,21 @@ def _render_tui_panel(stats: CrawlStats, tor_pool: TorPool) -> Panel:
     grid.add_row("Tor Pool", tor_summary or "-")
 
     return Panel(
-        grid, title=f"[bold magenta]ToroLoco v{__version__}[/bold magenta]", border_style="magenta"
+        grid,
+        title=f"[bold magenta]ToroLoco v{__version__}[/bold magenta]",
+        border_style="magenta",
     )
 
 
 @app.command()
 def version() -> None:
-    """Display ToroLoco version and active safety guarantees."""
+    """Display ToroLoco version and active transport, storage, and safety guarantees."""
     console.print(f"[bold magenta]ToroLoco[/bold magenta] v{__version__}")
     console.print("• Transport: strict [cyan]socks5h://[/cyan] (remote DNS resolution via Tor)")
+    console.print(
+        "• Storage: [cyan]PostgreSQL + asyncpg[/cyan] "
+        "(FOR UPDATE SKIP LOCKED frontier, JSONB, GIN full-text search)"
+    )
     console.print(
         "• Safety: text/HTML allowlist, streaming byte caps, SSRF guard, .onion v3 validation"
     )
@@ -95,19 +102,24 @@ def version() -> None:
 
 @app.command("init-db")
 def init_db(
-    db: Annotated[Path, typer.Option("--db", help="Path to SQLite database.")] = Path(
-        "data/toroloco.db"
-    ),
+    config: Annotated[Path | None, typer.Option("--config", "-c", help="YAML config path.")] = None,
+    dsn: Annotated[str | None, typer.Option("--dsn", help="PostgreSQL connection DSN.")] = None,
 ) -> None:
-    """Initialize the WAL-mode SQLite schema without starting a crawl."""
+    """Initialize PostgreSQL tables, partial indexes, and GIN full-text search index."""
+    cfg = _load_config(config, dsn)
 
     async def _run() -> None:
-        database = CrawlDatabase(db)
-        await database.initialize()
-        await database.close()
+        repo = PostgresCrawlRepository(
+            dsn=cfg.storage.database_url,
+            storage_mode=cfg.storage.mode,
+            pool_min_size=1,
+            pool_max_size=4,
+        )
+        await repo.initialize()
+        await repo.close()
 
     asyncio.run(_run())
-    console.print(f"[green]Initialized SQLite database:[/green] {db}")
+    console.print("[green]Initialized PostgreSQL schema and indexes successfully.[/green]")
 
 
 @app.command("tor-check")
@@ -167,7 +179,9 @@ def crawl(
     config: Annotated[
         Path | None, typer.Option("--config", "-c", help="YAML configuration file.")
     ] = None,
-    db: Annotated[Path | None, typer.Option("--db", help="Override SQLite database path.")] = None,
+    dsn: Annotated[
+        str | None, typer.Option("--dsn", help="Override PostgreSQL connection DSN.")
+    ] = None,
     scope: Annotated[
         CrawlScopeMode | None, typer.Option("--scope", help="Crawl scope mode.")
     ] = None,
@@ -201,10 +215,8 @@ def crawl(
         int | None, typer.Option("--metrics-port", help="Expose Prometheus /metrics on port.")
     ] = None,
 ) -> None:
-    """Start or resume an isolated asynchronous crawl over Tor."""
-    cfg = _load_config(config)
-    if db is not None:
-        cfg.storage.db_path = db
+    """Start or resume an isolated asynchronous crawl over Tor backed by PostgreSQL."""
+    cfg = _load_config(config, dsn)
     if scope is not None:
         cfg.scope.mode = scope
     if storage_mode is not None:
@@ -269,22 +281,21 @@ def crawl(
 
 @app.command()
 def stats(
-    db: Annotated[Path, typer.Option("--db", help="Path to SQLite database.")] = Path(
-        "data/toroloco.db"
-    ),
+    config: Annotated[Path | None, typer.Option("--config", "-c", help="YAML config path.")] = None,
+    dsn: Annotated[str | None, typer.Option("--dsn", help="PostgreSQL connection DSN.")] = None,
 ) -> None:
-    """Display aggregate crawl statistics and top crawled hosts from SQLite."""
-    if not db.exists():
-        console.print(f"[red]Database not found:[/red] {db}")
-        raise typer.Exit(code=1)
+    """Display aggregate crawl statistics and top crawled hosts from PostgreSQL."""
+    cfg = _load_config(config, dsn)
 
     async def _run() -> None:
-        database = CrawlDatabase(db)
-        await database.initialize()
-        summary = await database.get_summary_stats()
-        await database.close()
+        repo = PostgresCrawlRepository(
+            dsn=cfg.storage.database_url, pool_min_size=1, pool_max_size=4
+        )
+        await repo.initialize()
+        summary = await repo.get_summary_stats()
+        await repo.close()
 
-        overview = Table(title=f"ToroLoco Database Summary ({db})")
+        overview = Table(title="ToroLoco PostgreSQL Summary")
         overview.add_column("Metric", style="bold cyan")
         overview.add_column("Value", justify="right")
         overview.add_row("Total Crawl Runs", str(summary["runs_total"]))
@@ -315,6 +326,45 @@ def stats(
 
 
 @app.command()
+def search(
+    query: Annotated[
+        str, typer.Argument(help="Full-text search query (PostgreSQL websearch syntax).")
+    ],
+    limit: Annotated[int, typer.Option("--limit", "-n", help="Max results to return.")] = 20,
+    config: Annotated[Path | None, typer.Option("--config", "-c", help="YAML config path.")] = None,
+    dsn: Annotated[str | None, typer.Option("--dsn", help="PostgreSQL connection DSN.")] = None,
+) -> None:
+    """Run ranked full-text search across crawled pages using PostgreSQL GIN index."""
+    cfg = _load_config(config, dsn)
+
+    async def _run() -> None:
+        repo = PostgresCrawlRepository(
+            dsn=cfg.storage.database_url, pool_min_size=1, pool_max_size=4
+        )
+        await repo.initialize()
+        results = await repo.search_pages(query=query, limit=limit)
+        await repo.close()
+
+        table = Table(title=f"Full-Text Search Results: {query!r}")
+        table.add_column("Rank", justify="right", style="magenta")
+        table.add_column("Title", style="bold")
+        table.add_column("URL", style="cyan")
+        table.add_column("Status", justify="right")
+        for r in results:
+            table.add_row(
+                str(r["rank"]),
+                str(r["title"] or "-")[:50],
+                str(r["canonical_url"])[:75],
+                str(r["status_code"]),
+            )
+        console.print(table)
+        if not results:
+            console.print("[yellow]No matching pages found.[/yellow]")
+
+    asyncio.run(_run())
+
+
+@app.command()
 def export(
     fmt: Annotated[
         ExportFormat, typer.Option("--format", "-t", help="Output format.")
@@ -322,38 +372,37 @@ def export(
     output: Annotated[Path, typer.Option("--output", "-o", help="Output file path.")] = Path(
         "data/export.jsonl"
     ),
-    db: Annotated[Path, typer.Option("--db", help="Path to SQLite database.")] = Path(
-        "data/toroloco.db"
-    ),
+    config: Annotated[Path | None, typer.Option("--config", "-c", help="YAML config path.")] = None,
+    dsn: Annotated[str | None, typer.Option("--dsn", help="PostgreSQL connection DSN.")] = None,
 ) -> None:
-    """Export crawl pages or host link graph (JSONL, CSV, GraphML, DOT)."""
-    if not db.exists():
-        console.print(f"[red]Database not found:[/red] {db}")
-        raise typer.Exit(code=1)
+    """Export crawled pages or host link graph (JSONL, CSV, GraphML, DOT)."""
+    cfg = _load_config(config, dsn)
 
     async def _run() -> None:
-        database = CrawlDatabase(db)
-        await database.initialize()
+        repo = PostgresCrawlRepository(
+            dsn=cfg.storage.database_url, pool_min_size=1, pool_max_size=4
+        )
+        await repo.initialize()
         try:
             if fmt == ExportFormat.JSONL:
-                count = await export_pages_jsonl(database, output)
+                count = await export_pages_jsonl(repo, output)
                 console.print(f"[green]Exported {count} pages to[/green] {output}")
             elif fmt == ExportFormat.CSV:
-                count = await export_pages_csv(database, output)
+                count = await export_pages_csv(repo, output)
                 console.print(f"[green]Exported {count} pages to[/green] {output}")
             elif fmt == ExportFormat.GRAPHML:
-                nodes, edges = await export_host_graph_graphml(database, output)
+                nodes, edges = await export_host_graph_graphml(repo, output)
                 console.print(
                     f"[green]Exported GraphML ({nodes} nodes, {edges} edges) to[/green] {output}"
                 )
             elif fmt == ExportFormat.DOT:
-                nodes, edges = await export_host_graph_dot(database, output)
+                nodes, edges = await export_host_graph_dot(repo, output)
                 console.print(
                     f"[green]Exported Graphviz DOT ({nodes} nodes, {edges} edges)[/green] "
                     f"to {output}"
                 )
         finally:
-            await database.close()
+            await repo.close()
 
     asyncio.run(_run())
 

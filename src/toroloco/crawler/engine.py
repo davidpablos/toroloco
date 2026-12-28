@@ -17,7 +17,8 @@ from toroloco.models import CrawlStats, FrontierItem, FrontierStatus
 from toroloco.observability.metrics import CrawlerMetrics
 from toroloco.safety.blocklist import Blocklist
 from toroloco.safety.url_policy import UrlSafetyPolicy
-from toroloco.storage.database import CrawlDatabase
+from toroloco.storage.postgres import PostgresCrawlRepository
+from toroloco.storage.repository import CrawlRepository
 from toroloco.tor.pool import TorPool
 
 logger = structlog.get_logger(__name__)
@@ -26,12 +27,12 @@ ProgressCallback = Callable[[CrawlStats], None]
 
 
 class CrawlerEngine:
-    """Coordinates concurrent Tor workers over a crash-resumable SQLite frontier."""
+    """Coordinates concurrent Tor workers over a distributed PostgreSQL frontier."""
 
     def __init__(
         self,
         config: AppConfig,
-        db: CrawlDatabase | None = None,
+        repo: CrawlRepository | None = None,
         tor_pool: TorPool | None = None,
         fetcher: Fetcher | None = None,
         blocklist: Blocklist | None = None,
@@ -45,7 +46,15 @@ class CrawlerEngine:
             storage_mode=config.storage.mode,
             max_text_chars=config.storage.max_text_chars,
         )
-        self.db = db or CrawlDatabase(config.storage.db_path, storage_mode=config.storage.mode)
+        self.repo: CrawlRepository = repo or PostgresCrawlRepository(
+            dsn=config.storage.database_url,
+            storage_mode=config.storage.mode,
+            pool_min_size=config.storage.pool_min_size,
+            pool_max_size=config.storage.pool_max_size,
+            stale_lease_seconds=config.storage.stale_lease_seconds,
+            simhash_cache_limit=config.storage.simhash_cache_limit,
+        )
+        self._owns_repo = repo is None
         self.tor_pool = tor_pool or TorPool(config.tor, config.crawler)
         self._owns_tor_pool = tor_pool is None and fetcher is None
         self.fetcher: Fetcher = fetcher or TorHttpFetcher(
@@ -78,7 +87,7 @@ class CrawlerEngine:
             host = (urlsplit(canonical).hostname or "").lower()
             to_enqueue.append((cleaned, canonical, host, 0, 10, None))
 
-        inserted = await self.db.enqueue_many(to_enqueue)
+        inserted = await self.repo.enqueue_many(to_enqueue)
         return inserted, rejected
 
     async def run(
@@ -93,14 +102,14 @@ class CrawlerEngine:
         self._pages_claimed = 0
         self._active_workers = 0
 
-        await self.db.initialize()
+        await self.repo.initialize()
         if self._owns_tor_pool:
             await self.tor_pool.start()
 
         if self.config.observability.metrics_port > 0:
             self.metrics.start_server(self.config.observability.metrics_port)
 
-        await self.db.start_run(
+        await self.repo.start_run(
             run_id=run_id,
             scope_mode=self.config.scope.mode.value,
             storage_mode=self.config.storage.mode.value,
@@ -111,7 +120,7 @@ class CrawlerEngine:
                 accepted, rejected = await self.seed_urls(seeds)
                 logger.info("seeds_loaded", run_id=run_id, accepted=accepted, rejected=rejected)
 
-            stats.queue_pending = await self.db.pending_count()
+            stats.queue_pending = await self.repo.pending_count()
             self.metrics.frontier_pending.set(stats.queue_pending)
 
             worker_count = self.config.crawler.max_concurrency
@@ -125,7 +134,7 @@ class CrawlerEngine:
             await asyncio.gather(*workers)
 
             final_status = "stopped" if self._stop_event.is_set() else "completed"
-            await self.db.finish_run(
+            await self.repo.finish_run(
                 run_id=run_id,
                 pages_fetched=stats.pages_fetched,
                 pages_failed=stats.pages_failed,
@@ -144,7 +153,8 @@ class CrawlerEngine:
         finally:
             if self._owns_tor_pool:
                 await self.tor_pool.close()
-            await self.db.close()
+            if self._owns_repo:
+                await self.repo.close()
 
     async def _claim_work(self) -> FrontierItem | None:
         async with self._claim_lock:
@@ -153,8 +163,8 @@ class CrawlerEngine:
             if self._pages_claimed >= self.config.scope.max_pages:
                 return None
             unavailable = self.politeness.get_unavailable_hosts()
-            db_cooldown = await self.db.get_active_cooldown_hosts()
-            item = await self.db.claim_next(unavailable | db_cooldown)
+            db_cooldown = await self.repo.get_active_cooldown_hosts()
+            item = await self.repo.claim_next(unavailable | db_cooldown)
             if item is not None:
                 self._pages_claimed += 1
             return item
@@ -172,7 +182,7 @@ class CrawlerEngine:
 
             item = await self._claim_work()
             if item is None:
-                pending = await self.db.pending_count()
+                pending = await self.repo.pending_count()
                 stats.queue_pending = pending
                 self.metrics.frontier_pending.set(pending)
                 if pending == 0 and self._active_workers == 0:
@@ -195,13 +205,13 @@ class CrawlerEngine:
                 logger.exception(
                     "worker_unhandled_error", worker=worker_id, url=item.url, error=str(exc)
                 )
-                await self.db.mark_frontier_status(item.id, FrontierStatus.FAILED, str(exc))
+                await self.repo.mark_frontier_status(item.id, FrontierStatus.FAILED, str(exc))
                 stats.pages_failed += 1
             finally:
                 self._active_workers -= 1
                 stats.active_workers = self._active_workers
                 self.metrics.active_workers.set(self._active_workers)
-                stats.queue_pending = await self.db.pending_count()
+                stats.queue_pending = await self.repo.pending_count()
                 self.metrics.frontier_pending.set(stats.queue_pending)
                 if isinstance(self.fetcher, TorHttpFetcher):
                     delta = self.fetcher.circuits_rotated - stats.circuits_rotated
@@ -220,7 +230,7 @@ class CrawlerEngine:
         # Re-check policy (handles config changes across resumed runs)
         allowed, _, reason = self.policy.check_url(item.canonical_url, depth=item.depth)
         if not allowed:
-            await self.db.mark_frontier_status(item.id, FrontierStatus.SKIPPED, reason)
+            await self.repo.mark_frontier_status(item.id, FrontierStatus.SKIPPED, reason)
             stats.pages_skipped_policy += 1
             self.metrics.pages_skipped.labels(reason=reason or "policy").inc()
             return
@@ -230,7 +240,7 @@ class CrawlerEngine:
             item.canonical_url, self.fetcher.fetch_robots
         )
         if not robots_ok:
-            await self.db.mark_frontier_status(
+            await self.repo.mark_frontier_status(
                 item.id, FrontierStatus.SKIPPED, "disallowed_by_robots_txt"
             )
             stats.pages_skipped_policy += 1
@@ -247,7 +257,7 @@ class CrawlerEngine:
 
         # Policy abort (disallowed MIME, oversized response, blocked redirect)
         if fetch.aborted_reason is not None:
-            await self.db.mark_frontier_status(
+            await self.repo.mark_frontier_status(
                 item.id, FrontierStatus.SKIPPED, fetch.aborted_reason
             )
             stats.pages_skipped_policy += 1
@@ -264,7 +274,7 @@ class CrawlerEngine:
         # Network or timeout error
         if fetch.error is not None or fetch.status_code is None:
             self.politeness.record_failure(item.host)
-            await self.db.record_host_outcome(
+            await self.repo.record_host_outcome(
                 host=item.host,
                 success=False,
                 elapsed_ms=fetch.elapsed_ms,
@@ -272,7 +282,7 @@ class CrawlerEngine:
                 failure_threshold=self.config.crawler.host_failure_threshold,
                 cooldown_seconds=self.config.crawler.host_cooldown_seconds,
             )
-            await self.db.mark_frontier_status(
+            await self.repo.mark_frontier_status(
                 item.id, FrontierStatus.FAILED, fetch.error or "unknown_error"
             )
             stats.pages_failed += 1
@@ -289,7 +299,7 @@ class CrawlerEngine:
 
         # Successful HTTP response
         self.politeness.record_success(item.host)
-        await self.db.record_host_outcome(
+        await self.repo.record_host_outcome(
             host=item.host,
             success=fetch.status_code < 500,
             elapsed_ms=fetch.elapsed_ms,
@@ -305,7 +315,7 @@ class CrawlerEngine:
             f"{page.title or ''} {page.meta_description or ''} {page.text_content or ''}"
         )
         if blocked_text:
-            await self.db.mark_frontier_status(item.id, FrontierStatus.SKIPPED, block_reason)
+            await self.repo.mark_frontier_status(item.id, FrontierStatus.SKIPPED, block_reason)
             stats.pages_skipped_policy += 1
             stats.last_status = f"BLOCKED ({block_reason})"
             self.metrics.pages_skipped.labels(reason="content_blocklist").inc()
@@ -318,14 +328,14 @@ class CrawlerEngine:
             return
 
         # Near-duplicate detection via 64-bit SimHash
-        page.is_near_duplicate = self.db.is_near_duplicate(
+        page.is_near_duplicate = self.repo.is_near_duplicate(
             page.simhash, threshold=self.config.crawler.simhash_near_dup_threshold
         )
         if page.is_near_duplicate:
             stats.pages_skipped_duplicate += 1
 
-        await self.db.save_page(stats.run_id, page)
-        await self.db.mark_frontier_status(item.id, FrontierStatus.DONE)
+        await self.repo.save_page(stats.run_id, page)
+        await self.repo.mark_frontier_status(item.id, FrontierStatus.DONE)
 
         stats.pages_fetched += 1
         stats.bytes_downloaded += fetch.content_length
@@ -369,7 +379,7 @@ class CrawlerEngine:
                         )
                     )
 
-            newly_added = await self.db.enqueue_many(candidates)
+            newly_added = await self.repo.enqueue_many(candidates)
             if newly_added > 0:
                 stats.links_discovered += newly_added
                 self.metrics.links_discovered.inc(newly_added)

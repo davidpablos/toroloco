@@ -62,9 +62,16 @@ class TorSettings(BaseModel):
 
 
 class StorageSettings(BaseModel):
-    """Persistence configuration for SQLite database and stored content."""
+    """PostgreSQL persistence configuration and asyncpg pool settings."""
 
-    db_path: Path = Field(default=Path("data/toroloco.db"))
+    database_url: str = Field(
+        default="postgresql://toroloco:toroloco_dev_change_me@postgres:5432/toroloco",
+        min_length=1,
+    )
+    pool_min_size: int = Field(default=2, ge=1, le=64)
+    pool_max_size: int = Field(default=16, ge=1, le=128)
+    stale_lease_seconds: int = Field(default=900, ge=10, le=86400)
+    simhash_cache_limit: int = Field(default=100_000, ge=1000, le=5_000_000)
     mode: StorageMode = Field(default=StorageMode.METADATA_ONLY)
     max_text_chars: int = Field(default=50_000, ge=100, le=500_000)
 
@@ -155,8 +162,10 @@ class AppConfig(BaseModel):
         """Overlay explicit environment variables (ideal for Docker Compose)."""
         data = self.model_dump()
 
-        if db_path := os.getenv("TOROLOCO_DB_PATH"):
-            data["storage"]["db_path"] = Path(db_path)
+        if database_url := os.getenv("TOROLOCO_DATABASE_URL"):
+            data["storage"]["database_url"] = database_url
+        if pool_max := os.getenv("TOROLOCO_DB_POOL_MAX_SIZE"):
+            data["storage"]["pool_max_size"] = int(pool_max)
         if storage_mode := os.getenv("TOROLOCO_STORAGE_MODE"):
             data["storage"]["mode"] = storage_mode
 

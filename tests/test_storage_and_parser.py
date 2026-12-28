@@ -1,4 +1,4 @@
-"""Tests for HTML parsing, SQLite WAL frontier, crash recovery, SimHash dedup, and exporters."""
+"""Tests for HTML parsing, repository frontier fairness, crash recovery, search, and exporters."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from toroloco.config.settings import StorageMode
 from toroloco.crawler.parser import HtmlParser
 from toroloco.models import FetchResult, FrontierStatus, LinkType
 from toroloco.storage import (
-    CrawlDatabase,
+    InMemoryCrawlRepository,
     export_host_graph_dot,
     export_host_graph_graphml,
     export_pages_csv,
@@ -79,14 +79,13 @@ def test_html_parser_metadata_only_and_text_modes() -> None:
     assert "public hidden service uptime" in full_page.text_content
 
 
-async def test_database_frontier_fairness_crash_recovery_and_exporters(tmp_path: Path) -> None:
-    db_path = tmp_path / "toroloco.db"
-    db = CrawlDatabase(db_path, storage_mode=StorageMode.METADATA_ONLY)
-    await db.initialize()
-    await db.start_run("run-1", "onion_only", "metadata_only")
+async def test_repository_frontier_fairness_recovery_search_and_exporters(tmp_path: Path) -> None:
+    repo = InMemoryCrawlRepository(storage_mode=StorageMode.METADATA_ONLY)
+    await repo.initialize()
+    await repo.start_run("run-1", "onion_only", "metadata_only")
 
     # Enqueue duplicates + two different hosts
-    inserted = await db.enqueue_many(
+    inserted = await repo.enqueue_many(
         [
             (f"http://{ONION_A}/1", f"http://{ONION_A}/1", ONION_A, 0, 0, None),
             (f"http://{ONION_A}/1", f"http://{ONION_A}/1", ONION_A, 0, 0, None),  # duplicate
@@ -97,27 +96,23 @@ async def test_database_frontier_fairness_crash_recovery_and_exporters(tmp_path:
     assert inserted == 3
 
     # Domain-fair claiming: claim ONION_A, then next claim should prefer ONION_B
-    first = await db.claim_next(set())
+    first = await repo.claim_next(set())
     assert first is not None
     assert first.host == ONION_A
 
-    second = await db.claim_next(set())
+    second = await repo.claim_next(set())
     assert second is not None
     assert second.host == ONION_B
 
-    # Simulate abrupt crash while `first` and `second` are IN_PROGRESS
-    await db.close()
+    # Simulate crash recovery: re-initialize resets IN_PROGRESS items back to PENDING
+    await repo.initialize()
+    assert await repo.pending_count() == 3
 
-    # Re-open DB: crash recovery should reset both items to PENDING
-    db2 = CrawlDatabase(db_path, storage_mode=StorageMode.METADATA_ONLY)
-    await db2.initialize()
-    assert await db2.pending_count() == 3
-
-    claimed = await db2.claim_next({ONION_A})  # ONION_A busy/cooled -> must pick ONION_B
+    claimed = await repo.claim_next({ONION_A})  # ONION_A busy/cooled -> must pick ONION_B
     assert claimed is not None
     assert claimed.host == ONION_B
 
-    # Save parsed page and test near-duplicate detection
+    # Save parsed page and test near-duplicate detection + search
     fetch = FetchResult(
         requested_url=f"http://{ONION_A}/",
         final_url=f"http://{ONION_A}/",
@@ -130,15 +125,18 @@ async def test_database_frontier_fairness_crash_recovery_and_exporters(tmp_path:
         tor_node_name="tor-1",
     )
     page = HtmlParser(StorageMode.METADATA_ONLY).parse(fetch)
-    await db2.save_page("run-1", page)
-    await db2.mark_frontier_status(claimed.id, FrontierStatus.DONE)
-    await db2.record_host_outcome(
+    await repo.save_page("run-1", page)
+    await repo.mark_frontier_status(claimed.id, FrontierStatus.DONE)
+    await repo.record_host_outcome(
         ONION_A, True, 250.0, 200, failure_threshold=3, cooldown_seconds=60.0
     )
 
-    assert db2.is_near_duplicate(page.simhash, threshold=3) is True
+    assert repo.is_near_duplicate(page.simhash, threshold=3) is True
+    hits = await repo.search_pages("onion research")
+    assert len(hits) == 1
+    assert hits[0]["title"] == "Tor Research Portal"
 
-    summary = await db2.get_summary_stats()
+    summary = await repo.get_summary_stats()
     assert summary["pages_total"] == 1
     assert summary["links_total"] == 3
 
@@ -148,19 +146,19 @@ async def test_database_frontier_fairness_crash_recovery_and_exporters(tmp_path:
     graphml_out = tmp_path / "graph.graphml"
     dot_out = tmp_path / "graph.dot"
 
-    assert await export_pages_jsonl(db2, jsonl_out) == 1
+    assert await export_pages_jsonl(repo, jsonl_out) == 1
     row = json.loads(jsonl_out.read_text(encoding="utf-8").strip())
     assert row["title"] == "Tor Research Portal"
 
-    assert await export_pages_csv(db2, csv_out) == 1
+    assert await export_pages_csv(repo, csv_out) == 1
     assert ONION_A in csv_out.read_text(encoding="utf-8")
 
-    nodes, edges = await export_host_graph_graphml(db2, graphml_out)
+    nodes, edges = await export_host_graph_graphml(repo, graphml_out)
     assert nodes == 3 and edges == 3
     ET.fromstring(graphml_out.read_text(encoding="utf-8"))  # noqa: S314
 
-    dot_nodes, dot_edges = await export_host_graph_dot(db2, dot_out)
+    dot_nodes, dot_edges = await export_host_graph_dot(repo, dot_out)
     assert dot_nodes == 3 and dot_edges == 3
     assert "digraph toroloco" in dot_out.read_text(encoding="utf-8")
 
-    await db2.close()
+    await repo.close()

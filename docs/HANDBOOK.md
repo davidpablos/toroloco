@@ -1,6 +1,6 @@
 # ToroLoco Operator & Developer Handbook
 
-This handbook explains how ToroLoco works internally, how to operate it safely in isolated containers, how to tune it for Tor's latency profile, and how to extend or analyze its outputs.
+This handbook explains how ToroLoco works internally, how to operate it safely in isolated containers with PostgreSQL 17 and multi-Tor pooling, how to scale horizontally, and how to search or export crawl graphs.
 
 ---
 
@@ -10,7 +10,7 @@ ToroLoco is structured as a modular async pipeline under `src/toroloco/`:
 
 ```text
 src/toroloco/
-├── cli.py                   # Typer CLI, Rich TUI live dashboard, signal handling
+├── cli.py                   # Typer CLI, Rich TUI live dashboard, FTS search, signal handling
 ├── models.py                # Typed domain dataclasses (FrontierItem, FetchResult, ParsedPage...)
 ├── config/
 │   └── settings.py          # Pydantic v2 config schema (YAML + TOROLOCO_* env overrides)
@@ -27,7 +27,9 @@ src/toroloco/
 │   ├── parser.py            # BeautifulSoup + lxml metadata, header fingerprint & link extraction
 │   └── engine.py            # Concurrent worker pool orchestrating the full crawl lifecycle
 ├── storage/
-│   ├── database.py          # Crash-resumable SQLite (WAL) frontier, pages, links & host health
+│   ├── repository.py        # CrawlRepository async protocol (decouples storage backend)
+│   ├── postgres.py          # asyncpg PostgreSQL 17 repository (SKIP LOCKED, UNNEST, JSONB, GIN FTS)
+│   ├── memory.py            # In-memory repository for zero-dependency deterministic tests
 │   └── exporters.py         # JSONL, CSV, GraphML (Gephi/NetworkX), Graphviz DOT exporters
 └── observability/
     ├── logging.py           # structlog JSON / colored console structured logging
@@ -39,20 +41,20 @@ src/toroloco/
 Every URL flows through a strict, defense-in-depth sequence:
 
 1. **Pre-Enqueue Validation (`UrlSafetyPolicy`)**: Canonicalizes the URL, strips fragments and tracking parameters (`utm_*`, `fbclid`, `gclid`), validates `.onion` v3 (56 base32 characters) vs clearnet scope, rejects deprecated `.onion` v2 and private/loopback/internal hosts (SSRF protection), and checks the host/SHA-256/keyword blocklist.
-2. **Domain-Fair Claiming (`CrawlDatabase.claim_next`)**: Workers pull pending URLs from SQLite while skipping hosts that are currently active or inside a failure circuit-breaker cooldown, breaking ties by least-recently-crawled host so one massive `.onion` site never starves other domains.
+2. **Distributed Domain-Fair Claiming (`PostgresCrawlRepository.claim_next`)**: Workers atomically claim one eligible pending URL using **`FOR UPDATE OF f SKIP LOCKED`**, skipping busy or cooled hosts and ordering by `(depth ASC, last_claimed_at ASC, priority DESC, id ASC)` so one huge `.onion` site never starves other domains — even across multiple crawler containers.
 3. **Politeness & `robots.txt` (`PolitenessManager`)**: Fetches and caches `/robots.txt` **strictly over Tor** (TTL 1 hour), respects `Disallow` and `Crawl-delay`, enforces `max_per_host_concurrency` (default `1`), and sleeps `per_host_delay_seconds` between requests to the same host.
 4. **Tor-Routed Streaming Fetch (`TorHttpFetcher` + `TorPool`)**:
    - Selects the healthiest Tor node with lowest EWMA latency.
    - Connects strictly via `socks5h://` (`rdns=True`) with `DummyCookieJar()` (no tracking cookies stored).
-   - Follows HTTP `3xx` redirects **manually** (`allow_redirects=False`), re-validating every hop through `UrlSafetyPolicy` so a malicious page cannot redirect the crawler to `127.0.0.1:9051` or out-of-scope clearnet hosts.
+   - Follows HTTP `3xx` redirects **manually** (`allow_redirects=False`), re-validating every hop through `UrlSafetyPolicy` so a malicious page cannot redirect the crawler to `127.0.0.1:9051`, `postgres:5432`, or out-of-scope clearnet hosts.
    - Evaluates `Content-Type` headers *before* reading the body and streams in 16 KiB chunks up to `max_response_bytes` (default 2 MiB).
    - Automatically rotates Tor circuits via `SIGNAL NEWNYM` when request thresholds or status codes (`403`, `429`, `503`) trigger, strictly respecting Tor's 10-second `NEWNYM` cooldown.
 5. **Parsing, Safety Check & Deduplication (`HtmlParser` + `SimHash`)**:
    - Parses HTML with C-backed `lxml`, extracts `<title>`, `<meta description>`, `<html lang>`, headings, `Server`/`X-Powered-By`, `Onion-Location` (header or `<meta http-equiv>`), and canonical outbound links.
-   - Runs a **post-fetch keyword blocklist check** before writing anything to SQLite.
+   - Runs a **post-fetch keyword blocklist check** before writing anything to PostgreSQL.
    - Computes SHA-256 and 64-bit SimHash of visible text to flag near-duplicates.
    - In default `metadata_only` mode, discards raw visible text after hashing so body text is never stored on disk.
-6. **Persistence & Discovery (`CrawlDatabase`)**: Saves the page and directed `links` edges atomically in WAL-mode SQLite, updates `hosts` latency/health stats, and enqueues eligible outbound links at `depth + 1`.
+6. **Transactional Persistence & Bulk Discovery (`PostgresCrawlRepository`)**: Upserts the page (`JSONB` headings/redirects, automatic `TSVECTOR` update), bulk-inserts directed `links` edges via `UNNEST`, updates `hosts` latency/health atomically in SQL, and bulk-enqueues eligible outbound links at `depth + 1`.
 
 ---
 
@@ -63,22 +65,21 @@ ToroLoco enforces isolation at three layers:
 ### Layer 1: Docker Network Air-Gap
 `docker-compose.yml` defines two separate bridge networks:
 - `tor_egress`: Standard bridge with internet access. Attached **only** to `tor-1` and `tor-2`.
-- `crawler_internal`: Configured with `internal: true`, meaning Docker attaches **no default route / external gateway**. The `crawler` container connects **only** to `crawler_internal`.
+- `crawler_internal`: Configured with `internal: true`, meaning Docker attaches **no default route / external gateway**. Both `crawler` and `postgres` attach **only** to `crawler_internal`.
 
-Result: Even if a hypothetical bug bypassed `socks5h://`, the crawler container physically cannot reach the public internet or the host's DNS resolver.
+Result:
+- Even if a hypothetical bug bypassed `socks5h://`, the crawler container physically cannot reach the public internet or the host's DNS resolver.
+- PostgreSQL (`5432`) and Tor (`9050`, `9051`) are **never** published to the host network.
 
 ### Layer 2: Container Hardening
-Every container (`tor-1`, `tor-2`, `crawler`) runs with:
-- Dedicated unprivileged UID/GID (`tor` / `toroloco:10001`).
-- `read_only: true` root filesystem with `noexec,nosuid` `tmpfs` mounted at `/tmp`.
-- `cap_drop: [ALL]` and `security_opt: [no-new-privileges:true]`.
+- `tor-1`, `tor-2`, and `crawler` run with dedicated unprivileged UIDs, `read_only: true` root filesystems, `noexec,nosuid` `tmpfs` at `/tmp`, `cap_drop: [ALL]`, and `security_opt: [no-new-privileges:true]`.
+- `postgres` (`postgres:17-alpine`) runs isolated on `crawler_internal` with persistent named volume `pg_data` and `no-new-privileges:true`.
 - Tor daemons configure `ORPort 0` and `ExitPolicy reject *:*` (client-only, never relay/exit), `AvoidDiskWrites 1`, `SafeLogging 1`, and `IsolateClientAddr IsolateDestAddr IsolateDestPort`.
-- No Tor ports (`9050` / `9051`) are exposed to the host network.
 
 ### Layer 3: Application-Level Guards
 - `TorNodeConfig.socks_url` hard-codes `socks5h://` and `TorPool` rejects any non-`socks5h://` scheme.
 - No browser engine, no JavaScript execution, no automatic image/media/binary downloads.
-- Strict SSRF guard rejecting RFC1918, loopback, link-local, `.local`/`.internal`, and single-label container hostnames.
+- Strict SSRF guard rejecting RFC1918, loopback, link-local, `.local`/`.internal`, and single-label container hostnames (`postgres`, `tor-1`, `tor-2`).
 - `TOR_CONTROL_PASSWORD` is salted and hashed dynamically at Tor container startup via `tor --hash-password`.
 
 ---
@@ -98,17 +99,18 @@ Configuration can be supplied via YAML (`--config examples/toroloco.yaml`), envi
 | Mode | Behavior |
 | :--- | :--- |
 | `metadata_only` (default) | Stores URL, status, timing, title, description, language, headers, SimHash/SHA-256, and link graph. `text_content` is `NULL`. |
-| `text_and_metadata` | Also persists cleaned visible text up to `storage.max_text_chars` (default `50000`). |
+| `text_and_metadata` | Also persists cleaned visible text up to `storage.max_text_chars` (default `50000`) and indexes it in `search_vector`. |
 
 ### Environment Variables
 | Variable | Default | Description |
 | :--- | :--- | :--- |
+| `TOROLOCO_DATABASE_URL` | `postgresql://toroloco:...@postgres:5432/toroloco` | PostgreSQL DSN for `asyncpg` pool |
+| `TOROLOCO_DB_POOL_MAX_SIZE` | `16` | Max `asyncpg` pool connections per crawler container |
 | `TOROLOCO_TOR_NODES` | `127.0.0.1:9050:9051` | Comma-separated pool spec (`host:socks_port:control_port`) |
 | `TOROLOCO_TOR_CONTROL_PASSWORD` | `None` | Password for Tor ControlPort `AUTHENTICATE` |
-| `TOROLOCO_DB_PATH` | `data/toroloco.db` | Path to SQLite WAL database |
 | `TOROLOCO_STORAGE_MODE` | `metadata_only` | `metadata_only` or `text_and_metadata` |
 | `TOROLOCO_SCOPE` | `onion_only` | `onion_only`, `clearnet_via_tor`, or `both` |
-| `TOROLOCO_MAX_CONCURRENCY` | `8` | Number of concurrent worker coroutines |
+| `TOROLOCO_MAX_CONCURRENCY` | `8` | Number of concurrent async worker coroutines |
 | `TOROLOCO_MAX_DEPTH` | `2` | Maximum link traversal depth from seeds |
 | `TOROLOCO_MAX_PAGES` | `500` | Maximum pages claimed per run |
 | `TOROLOCO_PER_HOST_DELAY` | `3.0` | Minimum seconds between requests to the same host |
@@ -119,23 +121,20 @@ Configuration can be supplied via YAML (`--config examples/toroloco.yaml`), envi
 
 ---
 
-## 4. Operating & Resuming Crawls
+## 4. Operating, Resuming & Horizontal Scaling
 
 ### Resuming After Interruption
-Because frontier state lives in SQLite (`frontier` table):
 - Sending `SIGINT` (`Ctrl+C`) or `SIGTERM` drains in-flight requests cleanly and marks the run `stopped`.
-- If the process is killed abruptly (`SIGKILL`), the next startup automatically resets any stale `in_progress` rows back to `pending`.
-- To resume an interrupted crawl without adding new seeds, simply run `toroloco crawl` pointing to the same `--db` path.
+- If a worker container crashes abruptly (`SIGKILL`), any `in_progress` row whose `claimed_at` lease exceeds `storage.stale_lease_seconds` (default `900s`) is automatically reclaimed back to `pending` on the next initialization without disturbing live sibling workers.
+- To resume an unfinished frontier without adding new seeds, simply run `docker compose run --rm crawler crawl`.
 
-### Scaling the Tor Pool
-Tor circuits have high latency (1–15s per `.onion` request). Adding more Tor nodes increases circuit parallelism without overloading a single daemon:
-1. Duplicate the `tor-2` service block in `docker-compose.yml` as `tor-3` (3 lines via YAML anchor `<<: *tor-common`).
-2. Append `,tor-3:9050:9051` to `TOROLOCO_TOR_NODES`.
-3. Verify all nodes with `make docker-tor-check`.
+### Horizontal Scaling (Multiple Crawler Containers + Tor Pool)
+Because PostgreSQL handles concurrency via `FOR UPDATE SKIP LOCKED`:
+1. Scale Tor gateways by adding `tor-3`, `tor-4` using the `<<: *tor-common` YAML anchor in `docker-compose.yml` and appending them to `TOROLOCO_TOR_NODES`.
+2. Launch multiple independent `crawler` containers simultaneously — each claims distinct URLs atomically with zero duplication.
+3. For multi-million-row crawls, adjust `shared_buffers`, `work_mem`, and `max_connections` on the `postgres` service in `docker-compose.yml`.
 
 ### Blocklist Format (Ahmia-Compatible)
-Lines starting with `#` are comments. Three rule formats are supported simultaneously:
-
 ```text
 # 1. Plain domain (matches domain and all subdomains)
 unwanted-site.onion
@@ -149,27 +148,29 @@ keyword:forbidden-term
 
 ---
 
-## 5. SQLite Schema & Data Analysis
+## 5. PostgreSQL Schema, Search & Graph Visualization
 
-You can query `data/toroloco.db` directly with `sqlite3` or export via CLI:
+Inspect the database directly inside the isolated container via `make docker-psql`:
 
-- **`crawl_runs`**: Audit log of every crawl execution (run ID, timestamps, scope/storage modes, totals).
-- **`frontier`**: Persistent deduplicated URL queue (`canonical_url UNIQUE`, depth, priority, status, retries, error reasons).
-- **`pages`**: Crawled page metadata, timings (`elapsed_ms`, `ttfb_ms`), headers (`server_header`, `onion_location`), `content_sha256`, `simhash`, `is_near_duplicate`, and optional `text_content`.
+- **`crawl_runs`**: Audit log of crawl runs (`run_id`, timestamps, scope/storage modes, totals).
+- **`frontier`**: Deduplicated URL queue (`canonical_url UNIQUE`, `BIGSERIAL`, `TIMESTAMPTZ`, partial indexes on `status = 'pending'` and `status = 'in_progress'`).
+- **`pages`**: Page metadata, timings (`elapsed_ms`, `ttfb_ms`), `JSONB` (`headings`, `redirect_chain`), headers (`server_header`, `onion_location`), `content_sha256`, `BIGINT simhash`, `is_near_duplicate`, optional `text_content`, and `search_vector` (`TSVECTOR` with `GIN` index).
 - **`links`**: Directed graph edges (`source_canonical_url -> target_canonical_url`, `source_host -> target_host`, `link_type` = `internal | external_onion | external_clearnet`).
-- **`hosts`**: Per-host health metrics (`total_requests`, `success_count`, `error_count`, `avg_latency_ms`, `cooldown_until`).
+- **`hosts`**: Per-host health metrics (`total_requests`, `success_count`, `error_count`, `avg_latency_ms`, `cooldown_until`, `last_claimed_at`).
+
+### Full-Text Search
+```bash
+# Ranked PostgreSQL websearch query (supports quotes, OR, -exclusion)
+make docker-search Q='"onion service" privacy -spam'
+```
 
 ### Visualizing the Onion Graph
-Export to GraphML or DOT:
-
 ```bash
-# Gephi / NetworkX / Cytoscape
+# Export JSONL + GraphML (Gephi / NetworkX / Cytoscape) into ./data/
 make docker-export
-# -> ./data/pages.jsonl
-# -> ./data/host_graph.graphml
 
-# Graphviz SVG rendering (if dot is installed)
-docker compose run --rm crawler export --format dot --output /data/host_graph.dot --db /data/toroloco.db
+# Export Graphviz DOT
+docker compose run --rm crawler export --format dot --output /data/host_graph.dot
 dot -Tsvg data/host_graph.dot -o data/host_graph.svg
 ```
 
@@ -179,11 +180,11 @@ dot -Tsvg data/host_graph.dot -o data/host_graph.svg
 
 | Symptom | Cause & Fix |
 | :--- | :--- |
-| `No healthy bootstrapped Tor nodes available` | Tor daemons are still establishing initial consensus/circuits (usually 15–45s after `docker compose up`). Re-run `make docker-tor-check` until bootstrap reaches `100%`. |
+| `No healthy bootstrapped Tor nodes available` | Tor daemons are still establishing initial consensus/circuits (usually 15–45s after `make docker-up`). Re-run `make docker-tor-check` until bootstrap reaches `100%`. |
+| `Connection refused` to `postgres:5432` | Ensure PostgreSQL is running (`make docker-up`) and check `docker compose logs postgres`. |
 | High timeout rate on `.onion` URLs | Normal on Tor — many hidden services are offline or slow. Increase `request_timeout_seconds` (e.g. `45.0`) and rely on `host_failure_threshold` + `host_cooldown_seconds` so dead sites are sidelined automatically. |
 | `tor_newnym_throttled` in debug logs | Expected behavior. Tor ignores `SIGNAL NEWNYM` issued more frequently than once every 10 seconds; ToroLoco enforces a per-node `10.5s` cooldown automatically. |
 | `redirect_blocked:ssrf_private_host_blocked` | A target site attempted to redirect to a private/loopback/internal host; the SSRF guard blocked it safely. |
-| `disallowed_content_type:...` | Target returned binary/media content (image, PDF, archive); ToroLoco aborted the stream before downloading the body. |
 
 ---
 
@@ -195,8 +196,11 @@ All local development runs inside an isolated `uv` virtual environment:
 make venv        # Sync Python 3.12 .venv
 make lint        # Ruff linter (including Bandit security rules)
 make typecheck   # Strict Mypy across src/toroloco
-make test        # Full unit + integration test suite (mock Tor ControlPort + local HTTP server)
+make test        # Full unit + integration test suite (mock Tor ControlPort + local HTTP + Postgres mock)
 make check       # Run lint + typecheck + test together
 ```
 
-The test suite requires **no live Tor daemon and no internet access**: it spins up an in-process async mock Tor ControlPort server and an `aiohttp.web` test server to verify protocol parsing, rotation throttling, redirect SSRF blocking, streaming caps, SimHash deduplication, crash recovery, and end-to-end crawling deterministically.
+To run optional live PostgreSQL integration tests against a dedicated test database:
+```bash
+TOROLOCO_TEST_DATABASE_URL="postgresql://user:pass@localhost:5432/toroloco_test" uv run pytest
+```

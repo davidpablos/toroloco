@@ -1,8 +1,12 @@
 # Example YAML configuration for ToroLoco
-# Usage: toroloco crawl --config examples/toroloco.yaml --seeds examples/seeds.txt
+# Usage: toroloco crawl --config examples/toroloco.yaml --seeds-file examples/seeds.txt
 
 storage:
-  db_path: ./data/toroloco.db
+  database_url: "postgresql://toroloco:toroloco_pg_change_me@postgres:5432/toroloco"
+  pool_min_size: 2
+  pool_max_size: 16
+  stale_lease_seconds: 900
+  simhash_cache_limit: 100000
   mode: metadata_only # metadata_only | text_and_metadata
 
 scope:
@@ -36,11 +40,11 @@ tor:
   newnym_min_interval_seconds: 10.5
   nodes:
     - name: tor-1
-      socks_host: 127.0.0.1
+      socks_host: tor-1
       socks_port: 9050
-      control_host: 127.0.0.1
+      control_host: tor-1
       control_port: 9051
-      control_password: toroloco_dev_change_me
+      control_password: toroloco_tor_change_me
 
 observability:
   log_level: INFO

@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from typer.testing import CliRunner
 
 from toroloco.cli import app
 from toroloco.config.settings import AppConfig, CrawlScopeMode, StorageMode
+from toroloco.storage import InMemoryCrawlRepository
 
 runner = CliRunner()
 
@@ -18,7 +20,7 @@ def test_config_yaml_and_env_overrides(tmp_path: Path, monkeypatch: pytest.Monke
     cfg_file.write_text(
         """
 storage:
-  db_path: ./custom.db
+  database_url: "postgresql://yaml:pw@db:5432/yaml_db"
   mode: metadata_only
 scope:
   mode: onion_only
@@ -27,6 +29,8 @@ scope:
 """,
         encoding="utf-8",
     )
+    monkeypatch.setenv("TOROLOCO_DATABASE_URL", "postgresql://env:pw@postgres:5432/toroloco")
+    monkeypatch.setenv("TOROLOCO_DB_POOL_MAX_SIZE", "24")
     monkeypatch.setenv("TOROLOCO_TOR_NODES", "tor-a:9050:9051,tor-b:9060:9061")
     monkeypatch.setenv("TOROLOCO_TOR_CONTROL_PASSWORD", "env-pw")
     monkeypatch.setenv("TOROLOCO_STORAGE_MODE", "text_and_metadata")
@@ -34,6 +38,8 @@ scope:
     monkeypatch.setenv("TOROLOCO_MAX_CONCURRENCY", "12")
 
     cfg = AppConfig.from_yaml(cfg_file)
+    assert cfg.storage.database_url == "postgresql://env:pw@postgres:5432/toroloco"
+    assert cfg.storage.pool_max_size == 24
     assert cfg.storage.mode == StorageMode.TEXT_AND_METADATA
     assert cfg.scope.mode == CrawlScopeMode.CLEARNET_VIA_TOR
     assert cfg.scope.max_depth == 3
@@ -44,24 +50,32 @@ scope:
     assert cfg.tor.nodes[1].control_password == "env-pw"
 
 
-def test_cli_version_init_db_stats_and_export(tmp_path: Path) -> None:
+def test_cli_version_init_db_stats_search_and_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shared_repo = InMemoryCrawlRepository()
+
+    def _repo_factory(*args: Any, **kwargs: Any) -> InMemoryCrawlRepository:
+        return shared_repo
+
+    monkeypatch.setattr("toroloco.cli.PostgresCrawlRepository", _repo_factory)
+
     res_ver = runner.invoke(app, ["version"])
     assert res_ver.exit_code == 0
     assert "socks5h://" in res_ver.stdout
+    assert "PostgreSQL" in res_ver.stdout
 
-    db_path = tmp_path / "cli.db"
-    res_init = runner.invoke(app, ["init-db", "--db", str(db_path)])
+    res_init = runner.invoke(app, ["init-db"])
     assert res_init.exit_code == 0
-    assert db_path.exists()
 
-    res_stats = runner.invoke(app, ["stats", "--db", str(db_path)])
+    res_stats = runner.invoke(app, ["stats"])
     assert res_stats.exit_code == 0
     assert "Pages Stored" in res_stats.stdout
 
+    res_search = runner.invoke(app, ["search", "onion"])
+    assert res_search.exit_code == 0
+
     export_out = tmp_path / "out.jsonl"
-    res_exp = runner.invoke(
-        app,
-        ["export", "--format", "jsonl", "--output", str(export_out), "--db", str(db_path)],
-    )
+    res_exp = runner.invoke(app, ["export", "--format", "jsonl", "--output", str(export_out)])
     assert res_exp.exit_code == 0
     assert export_out.exists()
