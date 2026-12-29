@@ -195,6 +195,20 @@ def crawl(
     max_depth: Annotated[
         int | None, typer.Option("--max-depth", help="Maximum link traversal depth.")
     ] = None,
+    max_pages_per_host: Annotated[
+        int | None,
+        typer.Option(
+            "--max-pages-per-host",
+            help="Max successful pages per host (0 = unlimited). Forces breadth across domains.",
+        ),
+    ] = None,
+    prioritize_external: Annotated[
+        bool | None,
+        typer.Option(
+            "--prioritize-external/--no-prioritize-external",
+            help="Prioritize external .onion/clearnet links over internal links.",
+        ),
+    ] = None,
     concurrency: Annotated[
         int | None, typer.Option("--concurrency", help="Concurrent async workers.")
     ] = None,
@@ -225,6 +239,10 @@ def crawl(
         cfg.scope.max_pages = max_pages
     if max_depth is not None:
         cfg.scope.max_depth = max_depth
+    if max_pages_per_host is not None:
+        cfg.scope.max_pages_per_host = max_pages_per_host
+    if prioritize_external is not None:
+        cfg.scope.prioritize_external_links = prioritize_external
     if concurrency is not None:
         cfg.crawler.max_concurrency = concurrency
     if delay is not None:

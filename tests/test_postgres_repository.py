@@ -109,12 +109,14 @@ async def test_postgres_repository_queries_skip_locked_unnest_and_fts(
             "retries": 0,
         }
     )
-    claimed = await repo.claim_next({"busy.onion"})
+    claimed = await repo.claim_next({"busy.onion"}, max_pages_per_host=15)
     assert claimed is not None
     assert claimed.id == 42
     assert claimed.status == FrontierStatus.IN_PROGRESS
-    claim_sql = fake_conn.executed[-2][0]
+    claim_sql, claim_args = fake_conn.executed[-2]
     assert "FOR UPDATE OF f SKIP LOCKED" in claim_sql
+    assert "f.priority DESC" in claim_sql
+    assert claim_args[1] == 15
     assert "last_claimed_at" in fake_conn.executed[-1][0]
 
     # save_page() persists metadata_only (text_content=None) + UNNEST links

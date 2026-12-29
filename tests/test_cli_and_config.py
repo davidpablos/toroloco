@@ -36,6 +36,8 @@ scope:
     monkeypatch.setenv("TOROLOCO_STORAGE_MODE", "text_and_metadata")
     monkeypatch.setenv("TOROLOCO_SCOPE", "clearnet_via_tor")
     monkeypatch.setenv("TOROLOCO_MAX_CONCURRENCY", "12")
+    monkeypatch.setenv("TOROLOCO_MAX_PAGES_PER_HOST", "25")
+    monkeypatch.setenv("TOROLOCO_PRIORITIZE_EXTERNAL", "false")
 
     cfg = AppConfig.from_yaml(cfg_file)
     assert cfg.storage.database_url == "postgresql://env:pw@postgres:5432/toroloco"
@@ -43,6 +45,8 @@ scope:
     assert cfg.storage.mode == StorageMode.TEXT_AND_METADATA
     assert cfg.scope.mode == CrawlScopeMode.CLEARNET_VIA_TOR
     assert cfg.scope.max_depth == 3
+    assert cfg.scope.max_pages_per_host == 25
+    assert cfg.scope.prioritize_external_links is False
     assert cfg.crawler.max_concurrency == 12
     assert len(cfg.tor.nodes) == 2
     assert cfg.tor.nodes[0].socks_url == "socks5h://tor-a:9050"

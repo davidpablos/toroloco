@@ -46,6 +46,10 @@ CREATE INDEX IF NOT EXISTS idx_frontier_pending_schedule
     ON frontier (depth ASC, priority DESC, id ASC)
     WHERE status = 'pending';
 
+CREATE INDEX IF NOT EXISTS idx_frontier_pending_priority
+    ON frontier (priority DESC, depth ASC, id ASC)
+    WHERE status = 'pending';
+
 CREATE INDEX IF NOT EXISTS idx_frontier_pending_host
     ON frontier (host)
     WHERE status = 'pending';
@@ -305,8 +309,10 @@ class PostgresCrawlRepository:
             )
             return int(count or 0)
 
-    async def claim_next(self, busy_or_cooled_hosts: set[str]) -> FrontierItem | None:
-        """Atomically claim the next domain-fair URL using FOR UPDATE SKIP LOCKED."""
+    async def claim_next(
+        self, busy_or_cooled_hosts: set[str], max_pages_per_host: int = 0
+    ) -> FrontierItem | None:
+        """Atomically claim the highest-priority domain-fair URL using FOR UPDATE SKIP LOCKED."""
         excluded = list(busy_or_cooled_hosts)
         async with self.pool.acquire() as conn, conn.transaction():
             row = await conn.fetchrow(
@@ -319,10 +325,11 @@ class PostgresCrawlRepository:
                       AND f.next_attempt_at <= NOW()
                       AND NOT (f.host = ANY($1::text[]))
                       AND (h.cooldown_until IS NULL OR h.cooldown_until <= NOW())
+                      AND ($2::integer <= 0 OR COALESCE(h.success_count, 0) < $2::integer)
                     ORDER BY
+                        f.priority DESC,
                         f.depth ASC,
                         COALESCE(h.last_claimed_at, '1970-01-01'::timestamptz) ASC,
-                        f.priority DESC,
                         f.id ASC
                     FOR UPDATE OF f SKIP LOCKED
                     LIMIT 1
@@ -336,6 +343,7 @@ class PostgresCrawlRepository:
                     f.depth, f.priority, f.discovered_from, f.retries
                 """,
                 excluded,
+                max_pages_per_host,
             )
             if row is None:
                 return None

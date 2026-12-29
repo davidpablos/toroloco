@@ -34,7 +34,9 @@ class CrawlRepository(Protocol):
         self, items: list[tuple[str, str, str, int, int, str | None]]
     ) -> int: ...
 
-    async def claim_next(self, busy_or_cooled_hosts: set[str]) -> FrontierItem | None: ...
+    async def claim_next(
+        self, busy_or_cooled_hosts: set[str], max_pages_per_host: int = 0
+    ) -> FrontierItem | None: ...
 
     async def mark_frontier_status(
         self, item_id: int, status: FrontierStatus, error_reason: str | None = None

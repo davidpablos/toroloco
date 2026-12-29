@@ -86,6 +86,16 @@ class ScopeSettings(BaseModel):
     mode: CrawlScopeMode = Field(default=CrawlScopeMode.ONION_ONLY)
     max_depth: int = Field(default=2, ge=0, le=10)
     max_pages: int = Field(default=500, ge=1, le=1_000_000)
+    max_pages_per_host: int = Field(
+        default=0,
+        ge=0,
+        le=100_000,
+        description="Maximum successful pages per host (0 = unlimited).",
+    )
+    prioritize_external_links: bool = Field(
+        default=True,
+        description="Prioritize external .onion/clearnet links over internal links for discovery.",
+    )
     allow_subdomains: bool = Field(default=True)
     allowed_domains: list[str] = Field(default_factory=list)
     blocklist_path: Path | None = Field(default=None)
@@ -181,6 +191,15 @@ class AppConfig(BaseModel):
             data["scope"]["max_depth"] = int(max_depth)
         if max_pages := os.getenv("TOROLOCO_MAX_PAGES"):
             data["scope"]["max_pages"] = int(max_pages)
+        if max_per_host := os.getenv("TOROLOCO_MAX_PAGES_PER_HOST"):
+            data["scope"]["max_pages_per_host"] = int(max_per_host)
+        if prio_ext := os.getenv("TOROLOCO_PRIORITIZE_EXTERNAL"):
+            data["scope"]["prioritize_external_links"] = prio_ext.strip().lower() in {
+                "1",
+                "true",
+                "yes",
+                "on",
+            }
         if blocklist := os.getenv("TOROLOCO_BLOCKLIST_PATH"):
             data["scope"]["blocklist_path"] = Path(blocklist)
 

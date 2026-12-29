@@ -13,7 +13,7 @@ from toroloco.config.settings import AppConfig
 from toroloco.crawler.fetcher import Fetcher, TorHttpFetcher
 from toroloco.crawler.parser import HtmlParser
 from toroloco.crawler.politeness import PolitenessManager
-from toroloco.models import CrawlStats, FrontierItem, FrontierStatus
+from toroloco.models import CrawlStats, FrontierItem, FrontierStatus, LinkType
 from toroloco.observability.metrics import CrawlerMetrics
 from toroloco.safety.blocklist import Blocklist
 from toroloco.safety.url_policy import UrlSafetyPolicy
@@ -85,7 +85,7 @@ class CrawlerEngine:
                 logger.warning("seed_rejected", url=cleaned, reason=reason)
                 continue
             host = (urlsplit(canonical).hostname or "").lower()
-            to_enqueue.append((cleaned, canonical, host, 0, 10, None))
+            to_enqueue.append((cleaned, canonical, host, 0, 20, None))
 
         inserted = await self.repo.enqueue_many(to_enqueue)
         return inserted, rejected
@@ -164,7 +164,10 @@ class CrawlerEngine:
                 return None
             unavailable = self.politeness.get_unavailable_hosts()
             db_cooldown = await self.repo.get_active_cooldown_hosts()
-            item = await self.repo.claim_next(unavailable | db_cooldown)
+            item = await self.repo.claim_next(
+                unavailable | db_cooldown,
+                max_pages_per_host=self.config.scope.max_pages_per_host,
+            )
             if item is not None:
                 self._pages_claimed += 1
             return item
@@ -351,13 +354,19 @@ class CrawlerEngine:
                 ok, canonical_link, _ = self.policy.check_url(link.canonical_url, depth=next_depth)
                 if ok and canonical_link is not None:
                     target_host = (urlsplit(canonical_link).hostname or "").lower()
+                    priority = 0
+                    if self.config.scope.prioritize_external_links:
+                        if link.link_type == LinkType.EXTERNAL_ONION:
+                            priority = 10
+                        elif link.link_type == LinkType.EXTERNAL_CLEARNET:
+                            priority = 5
                     candidates.append(
                         (
                             link.canonical_url,
                             canonical_link,
                             target_host,
                             next_depth,
-                            0,
+                            priority,
                             page.canonical_url,
                         )
                     )
@@ -374,7 +383,7 @@ class CrawlerEngine:
                             canonical_onion,
                             onion_host,
                             next_depth,
-                            5,  # prioritize discovered Onion-Location mirrors
+                            15,  # prioritize discovered Onion-Location mirrors
                             page.canonical_url,
                         )
                     )

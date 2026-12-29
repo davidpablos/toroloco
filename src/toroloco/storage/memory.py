@@ -105,7 +105,9 @@ class InMemoryCrawlRepository:
                 inserted += 1
         return inserted
 
-    async def claim_next(self, busy_or_cooled_hosts: set[str]) -> FrontierItem | None:
+    async def claim_next(
+        self, busy_or_cooled_hosts: set[str], max_pages_per_host: int = 0
+    ) -> FrontierItem | None:
         now = utc_now()
         async with self._lock:
             candidates = [
@@ -115,6 +117,11 @@ class InMemoryCrawlRepository:
                 and self._frontier_next_attempt.get(item.id, now) <= now
                 and item.host not in busy_or_cooled_hosts
                 and not self._is_host_cooled_locked(item.host, now)
+                and (
+                    max_pages_per_host <= 0
+                    or (self._hosts[item.host].success_count if item.host in self._hosts else 0)
+                    < max_pages_per_host
+                )
             ]
             if not candidates:
                 return None
@@ -122,9 +129,9 @@ class InMemoryCrawlRepository:
             chosen = min(
                 candidates,
                 key=lambda item: (
+                    -item.priority,
                     item.depth,
                     self._host_last_claimed.get(item.host, 0.0),
-                    -item.priority,
                     item.id,
                 ),
             )

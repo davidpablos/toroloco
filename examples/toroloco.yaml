@@ -13,6 +13,8 @@ scope:
   mode: onion_only # onion_only | clearnet_via_tor | both
   max_depth: 2
   max_pages: 500
+  max_pages_per_host: 15 # 0 = unlimited; caps pages per domain to force breadth
+  prioritize_external_links: true # prioritize external .onion links over internal links
   allow_subdomains: true
   allowed_domains: []
   blocklist_path: examples/blocklist.txt

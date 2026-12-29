@@ -162,3 +162,34 @@ async def test_repository_frontier_fairness_recovery_search_and_exporters(tmp_pa
     assert "digraph toroloco" in dot_out.read_text(encoding="utf-8")
 
     await repo.close()
+
+
+async def test_priority_external_discovery_and_max_pages_per_host() -> None:
+    repo = InMemoryCrawlRepository()
+    await repo.initialize()
+
+    # Internal link at depth 1 (priority 0) vs external .onion at depth 2 (priority 10)
+    await repo.enqueue_many(
+        [
+            (f"http://{ONION_A}/news/1", f"http://{ONION_A}/news/1", ONION_A, 1, 0, None),
+            (f"http://{ONION_A}/news/2", f"http://{ONION_A}/news/2", ONION_A, 1, 0, None),
+            (f"http://{ONION_B}/", f"http://{ONION_B}/", ONION_B, 2, 10, None),
+        ]
+    )
+
+    # Priority-first scheduling must pick external ONION_B before internal ONION_A links
+    first = await repo.claim_next(set(), max_pages_per_host=1)
+    assert first is not None
+    assert first.host == ONION_B
+
+    # Record 1 successful request on ONION_A -> max_pages_per_host=1 must skip ONION_A entirely
+    await repo.record_host_outcome(ONION_A, True, 100.0, 200, 3, 60.0)
+    second = await repo.claim_next(set(), max_pages_per_host=1)
+    assert second is None
+
+    # With max_pages_per_host=0 (unlimited), ONION_A becomes eligible again
+    third = await repo.claim_next(set(), max_pages_per_host=0)
+    assert third is not None
+    assert third.host == ONION_A
+
+    await repo.close()

@@ -117,6 +117,8 @@ Configuration can be supplied via YAML (`--config examples/toroloco.yaml`), envi
 | `TOROLOCO_MAX_CONCURRENCY` | `8` | Number of concurrent async worker coroutines |
 | `TOROLOCO_MAX_DEPTH` | `2` | Maximum link traversal depth from seeds |
 | `TOROLOCO_MAX_PAGES` | `500` | Maximum pages claimed per run |
+| `TOROLOCO_MAX_PAGES_PER_HOST` | `0` (`15` in Compose) | Cap successful pages per host (`0` = unlimited) to force breadth |
+| `TOROLOCO_PRIORITIZE_EXTERNAL` | `true` | Prioritize external `.onion` (10) & `Onion-Location` (15) over internal links (0) |
 | `TOROLOCO_PER_HOST_DELAY` | `3.0` | Minimum seconds between requests to the same host |
 | `TOROLOCO_BLOCKLIST_PATH` | `None` | Path to blocklist file (hosts, SHA-256 hashes, `keyword:...`) |
 | `TOROLOCO_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
