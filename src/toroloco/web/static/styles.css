@@ -4,27 +4,27 @@
  */
 
 :root {
-  --bg: #080808;
-  --surface: #0f0f0f;
-  --surface-hover: #171717;
-  --surface-inv: #f2f2ed;
+  --bg: #0c0c0c;
+  --surface: #131313;
+  --surface-hover: #1b1b1a;
+  --surface-inv: #181a13;
 
-  --rule: #242424;
-  --rule-strong: #3d3d3a;
-  --rule-bright: #f2f2ed;
+  --rule: #252524;
+  --rule-strong: #353532;
+  --rule-bright: #464641;
 
-  --ink: #f2f2ed;
-  --ink-mid: #a8a8a2;
-  --ink-dim: #666660;
-  --ink-inv: #080808;
+  --ink: #c9c9c3;
+  --ink-mid: #8e8e88;
+  --ink-dim: #5e5e59;
+  --ink-inv: #0c0c0c;
 
-  /* Single surgical accent — zero gradients, zero neon glow soup */
-  --acid: #c8ff00;
-  --acid-soft: rgba(200, 255, 0, 0.1);
-  --danger: #ff4444;
-  --danger-soft: rgba(255, 68, 68, 0.1);
-  --amber: #f5b700;
-  --amber-soft: rgba(245, 183, 0, 0.1);
+  /* Single surgical accent — toned slightly so long sessions stay comfortable */
+  --acid: #b5e61d;
+  --acid-soft: rgba(181, 230, 29, 0.09);
+  --danger: #e05252;
+  --danger-soft: rgba(224, 82, 82, 0.1);
+  --amber: #d9a420;
+  --amber-soft: rgba(217, 164, 32, 0.1);
 
   --sans: "Inter", "Helvetica Neue", "Liberation Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   --mono: "JetBrains Mono", "IBM Plex Mono", "DejaVu Sans Mono", ui-monospace, monospace;
@@ -50,7 +50,7 @@ body {
 
 /* Subtle architectural dot matrix across the matte black canvas */
 body {
-  background-image: radial-gradient(rgba(242, 242, 237, 0.045) 1px, transparent 1px);
+  background-image: radial-gradient(rgba(201, 201, 195, 0.035) 1px, transparent 1px);
   background-size: 24px 24px;
 }
 
@@ -313,19 +313,20 @@ h2 {
 
 .metric-primary {
   background: var(--surface-inv);
-  color: var(--ink-inv);
+  color: var(--ink);
+  box-shadow: inset 0 2px 0 var(--acid);
 }
 
 .metric-primary .metric-label {
-  color: #555550;
+  color: var(--acid);
 }
 
 .metric-primary .metric-value {
-  color: var(--ink-inv);
+  color: var(--ink);
 }
 
 .metric-primary .metric-unit {
-  color: #555550;
+  color: var(--ink-mid);
 }
 
 .metric-label {
@@ -623,8 +624,8 @@ button {
 }
 
 button:hover {
-  background: var(--ink);
-  border-color: var(--ink);
+  background: #c8f23f;
+  border-color: #c8f23f;
 }
 
 /* ── Topology Canvas ────────────────────────────────────────────────────────── */

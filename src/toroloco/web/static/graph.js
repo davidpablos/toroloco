@@ -167,10 +167,10 @@
       const highlight =
         hoveredNode && (e.srcNode === hoveredNode || e.dstNode === hoveredNode);
       const color = highlight
-        ? "#c8ff00"
+        ? "#b5e61d"
         : e.link_type === "external_onion"
-          ? "rgba(242, 242, 237, 0.32)"
-          : "rgba(102, 102, 96, 0.35)";
+          ? "rgba(201, 201, 195, 0.28)"
+          : "rgba(94, 94, 89, 0.35)";
       const width = highlight ? 1.8 : Math.min(2.6, 0.8 + Math.log2(e.weight || 1) * 0.6);
       drawVector(e.srcNode.x, e.srcNode.y, e.dstNode.x, e.dstNode.y, e.dstNode.r, color, width);
     }
@@ -178,11 +178,11 @@
     ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
     for (const n of nodes) {
       const isActive = n === hoveredNode || n === selectedNode;
-      const fill = n.page_count > 0 ? "#c8ff00" : n.is_onion ? "#f2f2ed" : "#666660";
+      const fill = n.page_count > 0 ? "#b5e61d" : n.is_onion ? "#b5b5ae" : "#5e5e59";
 
       // Sharp square instrument markers for crawled nodes, circles for discovered
       if (isActive) {
-        ctx.strokeStyle = "#c8ff00";
+        ctx.strokeStyle = "#b5e61d";
         ctx.lineWidth = 1;
         ctx.strokeRect(n.x - n.r - 5, n.y - n.r - 5, (n.r + 5) * 2, (n.r + 5) * 2);
       }
@@ -190,7 +190,7 @@
       if (n.page_count > 0) {
         ctx.fillStyle = fill;
         ctx.fillRect(n.x - n.r, n.y - n.r, n.r * 2, n.r * 2);
-        ctx.strokeStyle = "#080808";
+        ctx.strokeStyle = "#0c0c0c";
         ctx.lineWidth = 2;
         ctx.strokeRect(n.x - n.r, n.y - n.r, n.r * 2, n.r * 2);
       } else {
@@ -198,13 +198,13 @@
         ctx.arc(n.x, n.y, n.r, 0, 2 * Math.PI);
         ctx.fillStyle = fill;
         ctx.fill();
-        ctx.strokeStyle = "#080808";
+        ctx.strokeStyle = "#0c0c0c";
         ctx.lineWidth = 1.5;
         ctx.stroke();
       }
 
       const label = n.id.length > 24 ? `${n.id.slice(0, 12)}…ONION` : n.id.toUpperCase();
-      ctx.fillStyle = isActive ? "#c8ff00" : "#8f8f88";
+      ctx.fillStyle = isActive ? "#b5e61d" : "#80807a";
       ctx.fillText(label, n.x + n.r + 7, n.y + 3);
     }
 
