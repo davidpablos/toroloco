@@ -236,7 +236,7 @@ def crawl(
     cfg.tor.verify_on_startup = verify_tor
 
     configure_logging(
-        level="WARNING" if tui else cfg.observability.log_level,
+        level="CRITICAL" if tui else cfg.observability.log_level,
         log_format=cfg.observability.log_format,
     )
 

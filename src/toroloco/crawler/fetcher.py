@@ -9,6 +9,16 @@ from typing import Protocol
 
 import aiohttp
 import structlog
+from aiohttp_socks import (
+    ProxyConnectionError as AioProxyConnectionError,
+)
+from aiohttp_socks import (
+    ProxyError as AioProxyError,
+)
+from aiohttp_socks import (
+    ProxyTimeoutError as AioProxyTimeoutError,
+)
+from python_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 
 from toroloco.config.settings import CrawlerSettings
 from toroloco.models import FetchResult
@@ -247,7 +257,7 @@ class TorHttpFetcher:
                         tor_node_name=node.config.name,
                     )
 
-            except TimeoutError:
+            except (TimeoutError, ProxyTimeoutError, AioProxyTimeoutError):
                 return FetchResult(
                     requested_url=url,
                     final_url=current_url,
@@ -255,6 +265,20 @@ class TorHttpFetcher:
                     redirect_chain=redirect_chain,
                     tor_node_name=node.config.name,
                     error="timeout",
+                )
+            except (
+                ProxyError,
+                ProxyConnectionError,
+                AioProxyError,
+                AioProxyConnectionError,
+            ) as exc:
+                return FetchResult(
+                    requested_url=url,
+                    final_url=current_url,
+                    elapsed_ms=(time.perf_counter() - started) * 1000.0,
+                    redirect_chain=redirect_chain,
+                    tor_node_name=node.config.name,
+                    error=f"tor_proxy_error:{exc}",
                 )
             except aiohttp.ClientError as exc:
                 return FetchResult(
@@ -293,5 +317,15 @@ class TorHttpFetcher:
             async with node.session.get(robots_url, allow_redirects=True) as resp:
                 raw = await resp.content.read(128 * 1024)
                 return resp.status, raw.decode("utf-8", errors="replace")
-        except (TimeoutError, aiohttp.ClientError, OSError):
+        except (
+            TimeoutError,
+            ProxyTimeoutError,
+            AioProxyTimeoutError,
+            ProxyError,
+            AioProxyError,
+            ProxyConnectionError,
+            AioProxyConnectionError,
+            aiohttp.ClientError,
+            OSError,
+        ):
             return None, None

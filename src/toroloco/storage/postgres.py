@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 from typing import Any
 
 import asyncpg
@@ -530,6 +531,7 @@ class PostgresCrawlRepository:
     ) -> HostHealth:
         """Atomically update per-host reachability stats and circuit-breaker cooldown in SQL."""
         now = utc_now()
+        cooldown_target = now + timedelta(seconds=cooldown_seconds)
         async with self.pool.acquire() as conn:
             row = await conn.fetchrow(
                 """
@@ -539,39 +541,39 @@ class PostgresCrawlRepository:
                     cooldown_until, last_seen_at
                 )
                 VALUES (
-                    $1,
+                    $1::text,
                     1,
-                    CASE WHEN $2 THEN 1 ELSE 0 END,
-                    CASE WHEN $2 THEN 0 ELSE 1 END,
-                    CASE WHEN $2 THEN 0 ELSE 1 END,
-                    CASE WHEN $2 THEN $3 ELSE 0.0 END,
-                    $4,
-                    CASE WHEN NOT $2 AND 1 >= $5
-                        THEN $7 + make_interval(secs => $6::double precision)
+                    CASE WHEN $2::boolean THEN 1 ELSE 0 END,
+                    CASE WHEN $2::boolean THEN 0 ELSE 1 END,
+                    CASE WHEN $2::boolean THEN 0 ELSE 1 END,
+                    CASE WHEN $2::boolean THEN $3::double precision ELSE 0.0 END,
+                    $4::smallint,
+                    CASE WHEN NOT $2::boolean AND 1 >= $5::integer
+                        THEN $6::timestamptz
                         ELSE NULL END,
-                    $7
+                    $7::timestamptz
                 )
                 ON CONFLICT (host) DO UPDATE SET
                     total_requests = hosts.total_requests + 1,
-                    success_count = hosts.success_count + CASE WHEN $2 THEN 1 ELSE 0 END,
-                    error_count = hosts.error_count + CASE WHEN $2 THEN 0 ELSE 1 END,
+                    success_count = hosts.success_count + CASE WHEN $2::boolean THEN 1 ELSE 0 END,
+                    error_count = hosts.error_count + CASE WHEN $2::boolean THEN 0 ELSE 1 END,
                     consecutive_failures = CASE
-                        WHEN $2 THEN 0
+                        WHEN $2::boolean THEN 0
                         ELSE hosts.consecutive_failures + 1
                     END,
                     avg_latency_ms = CASE
-                        WHEN NOT $2 THEN hosts.avg_latency_ms
-                        WHEN hosts.avg_latency_ms <= 0.0 THEN $3
-                        ELSE (0.3 * $3 + 0.7 * hosts.avg_latency_ms)
+                        WHEN NOT $2::boolean THEN hosts.avg_latency_ms
+                        WHEN hosts.avg_latency_ms <= 0.0 THEN $3::double precision
+                        ELSE (0.3 * $3::double precision + 0.7 * hosts.avg_latency_ms)
                     END,
-                    last_status_code = $4,
+                    last_status_code = $4::smallint,
                     cooldown_until = CASE
-                        WHEN $2 THEN NULL
-                        WHEN hosts.consecutive_failures + 1 >= $5
-                            THEN $7 + make_interval(secs => $6::double precision)
+                        WHEN $2::boolean THEN NULL
+                        WHEN hosts.consecutive_failures + 1 >= $5::integer
+                            THEN $6::timestamptz
                         ELSE hosts.cooldown_until
                     END,
-                    last_seen_at = $7
+                    last_seen_at = $7::timestamptz
                 RETURNING *
                 """,
                 host,
@@ -579,7 +581,7 @@ class PostgresCrawlRepository:
                 elapsed_ms,
                 status_code,
                 failure_threshold,
-                float(cooldown_seconds),
+                cooldown_target,
                 now,
             )
             assert row is not None

@@ -215,9 +215,10 @@ class AppConfig(BaseModel):
                         f"Invalid TOROLOCO_TOR_NODES entry '{entry}'. "
                         "Expected 'host:socks_port' or 'host:socks_port:control_port'."
                     )
+                node_name = host if host.startswith("tor-") else f"tor-{idx}-{host}"
                 parsed_nodes.append(
                     {
-                        "name": f"tor-{idx}-{host}",
+                        "name": node_name,
                         "socks_host": host,
                         "socks_port": socks_p,
                         "control_host": host,

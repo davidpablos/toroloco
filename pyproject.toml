@@ -99,7 +99,7 @@ packages = ["toroloco"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["aiohttp_socks.*", "lxml.*", "asyncpg.*"]
+module = ["aiohttp_socks.*", "python_socks.*", "lxml.*", "asyncpg.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
