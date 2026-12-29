@@ -187,6 +187,16 @@ async def test_tor_pool_selection_and_newnym_rate_limit() -> None:
         other.ewma_latency_ms = 5000.0
         node.ewma_latency_ms = 120.0
         assert pool.select_node() is node
+        # Verify real aiohttp ProxyConnector creation uses SOCKS5 + rdns=True (no DNS leaks)
+        await pool.start()
+        try:
+            for pool_node in pool.nodes:
+                assert pool_node.session is not None
+                connector = pool_node.session.connector
+                assert connector is not None
+                assert getattr(connector, "_rdns", False) is True
+        finally:
+            await pool.close()
     finally:
         await mock1.stop()
         await mock2.stop()

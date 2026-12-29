@@ -9,7 +9,7 @@ from typing import Any
 
 import aiohttp
 import structlog
-from aiohttp_socks import ProxyConnector
+from aiohttp_socks import ProxyConnector, ProxyType
 
 from toroloco.config.settings import CrawlerSettings, TorNodeConfig, TorSettings
 from toroloco.tor.control import BootstrapStatus, TorControlClient, TorControlError
@@ -74,13 +74,16 @@ class TorPool:
         return self._nodes
 
     def _create_session(self, node_cfg: TorNodeConfig) -> aiohttp.ClientSession:
-        """Build an aiohttp ClientSession strictly bound to socks5h (remote DNS via Tor)."""
+        """Build an aiohttp ClientSession strictly bound to SOCKS5 with remote DNS (rdns=True)."""
         socks_url = node_cfg.socks_url
         if not socks_url.startswith("socks5h://"):
             raise ValueError(f"Refusing non-socks5h proxy URL to prevent DNS leaks: {socks_url}")
 
-        connector = ProxyConnector.from_url(
-            socks_url,
+        # python-socks uses ProxyType.SOCKS5 + rdns=True (it rejects the 'socks5h://' URL scheme)
+        connector = ProxyConnector(
+            proxy_type=ProxyType.SOCKS5,
+            host=node_cfg.socks_host,
+            port=node_cfg.socks_port,
             rdns=True,
             limit=max(4, self.crawler_settings.max_concurrency),
         )
