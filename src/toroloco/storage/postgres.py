@@ -325,7 +325,25 @@ class PostgresCrawlRepository:
                       AND f.next_attempt_at <= NOW()
                       AND NOT (f.host = ANY($1::text[]))
                       AND (h.cooldown_until IS NULL OR h.cooldown_until <= NOW())
-                      AND ($2::integer <= 0 OR COALESCE(h.success_count, 0) < $2::integer)
+                      AND (
+                          $2::integer <= 0
+                          OR (
+                              SELECT COALESCE(SUM(h2.success_count), 0)
+                              FROM hosts h2
+                              WHERE h2.host = f.host
+                                 OR (
+                                     f.host LIKE '%.onion'
+                                     AND (
+                                         h2.host = regexp_replace(
+                                             f.host, '^.*\\.([a-z2-7]{56}\\.onion)$', '\\1'
+                                         )
+                                         OR h2.host LIKE '%.' || regexp_replace(
+                                             f.host, '^.*\\.([a-z2-7]{56}\\.onion)$', '\\1'
+                                         )
+                                     )
+                                 )
+                          ) < $2::integer
+                      )
                     ORDER BY
                         f.priority DESC,
                         f.depth ASC,

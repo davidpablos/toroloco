@@ -9,6 +9,7 @@ from typing import Any
 from toroloco.config.settings import StorageMode
 from toroloco.models import FrontierItem, FrontierStatus, HostHealth, ParsedPage, utc_now
 from toroloco.safety.simhash import hamming_distance
+from toroloco.safety.url_policy import extract_onion_root
 
 
 class InMemoryCrawlRepository:
@@ -105,6 +106,16 @@ class InMemoryCrawlRepository:
                 inserted += 1
         return inserted
 
+    def _root_host_success_count_locked(self, host: str) -> int:
+        root = extract_onion_root(host)
+        if root is None:
+            return self._hosts[host].success_count if host in self._hosts else 0
+        return sum(
+            h.success_count
+            for name, h in self._hosts.items()
+            if name == root or name.endswith(f".{root}")
+        )
+
     async def claim_next(
         self, busy_or_cooled_hosts: set[str], max_pages_per_host: int = 0
     ) -> FrontierItem | None:
@@ -119,8 +130,7 @@ class InMemoryCrawlRepository:
                 and not self._is_host_cooled_locked(item.host, now)
                 and (
                     max_pages_per_host <= 0
-                    or (self._hosts[item.host].success_count if item.host in self._hosts else 0)
-                    < max_pages_per_host
+                    or self._root_host_success_count_locked(item.host) < max_pages_per_host
                 )
             ]
             if not candidates:

@@ -1,11 +1,14 @@
 # ToroLoco blocklist example
-# Supports three entry types:
+# Supports four entry types:
 #   1) Plain hostname or .onion domain (exact match or subdomain suffix)
-#   2) SHA-256 hex digest (64 hex chars) of a hostname (compatible with Ahmia banned lists)
-#   3) "keyword:<term>" to skip URLs/titles containing sensitive terms (case-insensitive)
+#   2) MD5 hex digest (32 hex chars) of a hostname (official Ahmia blacklist format: https://ahmia.fi/blacklist/)
+#   3) SHA-256 hex digest (64 hex chars) of a hostname
+#   4) "keyword:<term>" to skip URLs/titles containing sensitive terms (case-insensitive)
 #
 # Lines starting with '#' are ignored.
 
 example-blocked-host.onion
-# Example SHA-256 hash of "blocked.onion"
+# Example MD5 hash (32 hex chars, Ahmia format)
+c50b9578b6357a561909ff29331ad7ad
+# Example SHA-256 hash (64 hex chars)
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855

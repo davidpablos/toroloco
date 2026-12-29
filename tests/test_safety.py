@@ -118,18 +118,31 @@ class TestCanonicalizationAndPolicy:
 
 class TestBlocklistAndSimHash:
     def test_blocklist_host_hash_and_keyword(self, tmp_path: Path) -> None:
-        hashed_target = hashlib.sha256(OTHER_ONION_V3.encode("utf-8")).hexdigest()
+        sha256_target = hashlib.sha256(OTHER_ONION_V3.encode("utf-8")).hexdigest()
+        md5_domain = "5ekxbftvqg26oir5wle3p27ax3wksbxcecnm6oemju7bjra2pn26s3qd.onion"
+        md5_target = hashlib.md5(md5_domain.encode("utf-8"), usedforsecurity=False).hexdigest()
         bl_file = tmp_path / "blocklist.txt"
         bl_file.write_text(
-            f"# comment\n{VALID_ONION_V3}\n{hashed_target}\nkeyword:forbidden_secret\n",
+            "\n".join(
+                [
+                    "# comment",
+                    VALID_ONION_V3,
+                    sha256_target,
+                    md5_target,
+                    "keyword:forbidden_secret",
+                ]
+            )
+            + "\n",
             encoding="utf-8",
         )
         bl = Blocklist.from_file(bl_file)
-        assert len(bl) == 3
+        assert len(bl) == 4
 
         assert bl.is_host_blocked(VALID_ONION_V3)[0] is True
         assert bl.is_host_blocked(f"sub.{VALID_ONION_V3}")[0] is True
         assert bl.is_host_blocked(OTHER_ONION_V3)[0] is True
+        assert bl.is_host_blocked(md5_domain)[0] is True
+        assert bl.is_host_blocked(f"sub.{md5_domain}")[0] is True
         assert bl.is_host_blocked("example.org")[0] is False
         assert bl.is_text_blocked("Page with FORBIDDEN_SECRET content")[0] is True
         assert bl.is_text_blocked("Clean research documentation")[0] is False

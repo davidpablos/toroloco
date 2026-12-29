@@ -182,7 +182,10 @@ async def test_priority_external_discovery_and_max_pages_per_host() -> None:
     assert first is not None
     assert first.host == ONION_B
 
-    # Record 1 successful request on ONION_A -> max_pages_per_host=1 must skip ONION_A entirely
+    # Record 1 OK request on ONION_A -> max_pages_per_host=1 skips ONION_A and its subdomains
+    await repo.enqueue_many(
+        [(f"http://sub.{ONION_A}/page", f"http://sub.{ONION_A}/page", f"sub.{ONION_A}", 1, 0, None)]
+    )
     await repo.record_host_outcome(ONION_A, True, 100.0, 200, 3, 60.0)
     second = await repo.claim_next(set(), max_pages_per_host=1)
     assert second is None

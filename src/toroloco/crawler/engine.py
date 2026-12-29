@@ -179,6 +179,8 @@ class CrawlerEngine:
         on_progress: ProgressCallback | None,
     ) -> None:
         idle_cycles = 0
+        # Wait at least per_host_delay + 1s before concluding all pending hosts are capped/cooled
+        max_idle_cycles = max(10, int((self.config.crawler.per_host_delay_seconds + 1.0) / 0.15))
         while not self._stop_event.is_set():
             if self._pages_claimed >= self.config.scope.max_pages:
                 break
@@ -192,8 +194,17 @@ class CrawlerEngine:
                     break
                 # Wait briefly for other workers to finish or host slots/cooldowns to free up
                 idle_cycles += 1
-                if self._active_workers == 0 and idle_cycles > 10:
-                    # All remaining pending items are delayed/in-cooldown and no workers active
+                if self._active_workers == 0 and idle_cycles > max_idle_cycles:
+                    if pending > 0 and worker_id == 0:
+                        stats.last_status = (
+                            f"STOPPED ({pending} pending capped/cooled, "
+                            f"max_pages_per_host={self.config.scope.max_pages_per_host})"
+                        )
+                        logger.info(
+                            "crawl_stopped_remaining_hosts_capped_or_cooled",
+                            pending=pending,
+                            max_pages_per_host=self.config.scope.max_pages_per_host,
+                        )
                     break
                 await asyncio.sleep(0.15)
                 continue

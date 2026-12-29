@@ -183,10 +183,13 @@ Because PostgreSQL handles concurrency via `FOR UPDATE SKIP LOCKED`:
 # 1. Plain domain (matches domain and all subdomains)
 unwanted-site.onion
 
-# 2. SHA-256 hex digest of lowercase hostname (compatible with Ahmia banned lists)
+# 2. MD5 hex digest (32 hex chars, official Ahmia blacklist format: https://ahmia.fi/blacklist/)
+c50b9578b6357a561909ff29331ad7ad
+
+# 3. SHA-256 hex digest (64 hex chars) of lowercase hostname
 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 
-# 3. Case-insensitive keyword matched against URLs, titles, descriptions, and text
+# 4. Case-insensitive keyword matched against URLs, titles, descriptions, and text
 keyword:forbidden-term
 ```
 
