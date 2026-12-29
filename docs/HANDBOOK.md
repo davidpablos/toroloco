@@ -127,6 +127,44 @@ Configuration can be supplied via YAML (`--config examples/toroloco.yaml`), envi
 
 ## 4. Operating, Resuming & Horizontal Scaling
 
+### Common Crawl & Maintenance Recipes
+
+```bash
+# 1. Inspect every available CLI flag and default value
+docker compose run --rm crawler crawl --help
+
+# 2. Run a crawl storing clean extracted body text + metadata (enables full-body FTS & UI reader)
+docker compose run --rm crawler crawl \
+  --seeds-file /app/examples/seeds.txt \
+  --storage-mode text_and_metadata \
+  --tui
+# Shortcut: make docker-crawl-text
+
+# 3. Longer crawl overriding default limits (max_pages=200, max_depth=2)
+docker compose run --rm crawler crawl \
+  --seeds-file /app/examples/seeds.txt \
+  --storage-mode text_and_metadata \
+  --max-pages 5000 \
+  --max-depth 4 \
+  --concurrency 12 \
+  --tui
+
+# 4. Crawl a single seed URL directly
+docker compose run --rm crawler crawl \
+  --seed http://2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion/ \
+  --max-pages 50 \
+  --tui
+
+# 5. Resume the existing frontier without adding new seeds
+docker compose run --rm crawler crawl --tui
+
+# 6. Wipe ALL crawled data from PostgreSQL and start fresh (keeps schema, indexes & containers)
+make docker-reset-db
+# Equivalent raw command:
+# docker compose exec -T postgres psql -U toroloco -d toroloco \
+#   -c "TRUNCATE TABLE pages, links, hosts, frontier, crawl_runs RESTART IDENTITY CASCADE;"
+```
+
 ### Resuming After Interruption
 - Sending `SIGINT` (`Ctrl+C`) or `SIGTERM` drains in-flight requests cleanly and marks the run `stopped`.
 - If a worker container crashes abruptly (`SIGKILL`), any `in_progress` row whose `claimed_at` lease exceeds `storage.stale_lease_seconds` (default `900s`) is automatically reclaimed back to `pending` on the next initialization without disturbing live sibling workers.

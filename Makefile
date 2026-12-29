@@ -1,6 +1,7 @@
 .PHONY: help venv lint format typecheck test check clean \
         docker-build docker-up docker-up-ui docker-up-monitoring docker-up-all docker-down \
-        docker-init-db docker-tor-check docker-crawl docker-stats docker-search docker-export docker-psql
+        docker-init-db docker-reset-db docker-tor-check docker-crawl docker-crawl-text \
+        docker-stats docker-search docker-export docker-psql
 
 UV := uv
 COMPOSE := docker compose
@@ -53,12 +54,19 @@ docker-down: ## Stop and remove all containers across profiles (preserves volume
 docker-init-db: ## Initialize PostgreSQL schema, partial indexes, and GIN FTS index
 	$(COMPOSE) run --rm crawler init-db
 
+docker-reset-db: ## Wipe all crawled data from PostgreSQL (keeps schema & containers)
+	$(COMPOSE) exec -T postgres psql -U $${POSTGRES_USER:-toroloco} -d $${POSTGRES_DB:-toroloco} -c "TRUNCATE TABLE pages, links, hosts, frontier, crawl_runs RESTART IDENTITY CASCADE;"
+
 docker-tor-check: ## Verify Tor ControlPort bootstrap & built circuits from isolated crawler
 	$(COMPOSE) run --rm crawler tor-check
 
-docker-crawl: ## Run an isolated crawl using examples/seeds.txt inside air-gapped container
+docker-crawl: ## Run an isolated crawl using examples/seeds.txt (metadata_only)
 	mkdir -p data
 	$(COMPOSE) run --rm crawler crawl --seeds-file /app/examples/seeds.txt --tui
+
+docker-crawl-text: ## Run an isolated crawl storing clean extracted text (text_and_metadata)
+	mkdir -p data
+	$(COMPOSE) run --rm crawler crawl --seeds-file /app/examples/seeds.txt --storage-mode text_and_metadata --tui
 
 docker-stats: ## Inspect PostgreSQL crawl statistics from inside the container
 	$(COMPOSE) run --rm crawler stats
