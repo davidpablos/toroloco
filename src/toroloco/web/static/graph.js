@@ -1,5 +1,4 @@
-// Zero-dependency HTML5 Canvas force-directed onion topology explorer
-// Warm Obsidian + Signal Vermilion / Phosphor Jade aesthetic with dot-grid & directional arrows.
+// Matte Carbon & Acid Chartreuse force-directed onion cartography canvas.
 (function () {
   const canvas = document.getElementById("graph-canvas");
   if (!canvas) return;
@@ -35,7 +34,7 @@
     const params = new URLSearchParams({ limit_edges: String(limit) });
     if (linkType) params.set("link_type", linkType);
 
-    statusEl.textContent = "Querying PostgreSQL topology...";
+    statusEl.textContent = "QUERYING TOPOLOGY…";
     const resp = await fetch(`/api/v1/graph?${params.toString()}`);
     const data = await resp.json();
 
@@ -51,7 +50,7 @@
         y: cy + Math.sin(angle) * radius * (0.55 + ((idx + 2) % 5) * 0.1),
         vx: 0,
         vy: 0,
-        r: Math.min(18, 6 + Math.sqrt(n.page_count || 1) * 2.0),
+        r: Math.min(18, 5 + Math.sqrt(n.page_count || 1) * 2.1),
       };
     });
 
@@ -65,13 +64,13 @@
     offsetX = 0;
     offsetY = 0;
     scale = 1.0;
-    statusEl.textContent = `${nodes.length} hosts · ${edges.length} directed edges`;
+    statusEl.textContent = `${nodes.length} NODES // ${edges.length} VECTORS`;
     runSimulation(150);
   }
 
   function stepSimulation() {
-    const repulsion = 4200;
-    const springLength = 135;
+    const repulsion = 4400;
+    const springLength = 140;
     const springK = 0.013;
     const damping = 0.84;
     const cx = canvas.width / 2;
@@ -118,20 +117,26 @@
     }
   }
 
-  function drawGrid() {
-    const step = 28;
-    ctx.fillStyle = "rgba(240, 235, 227, 0.07)";
+  function drawCrosshairs() {
+    const step = 64;
+    ctx.strokeStyle = "rgba(242, 242, 237, 0.08)";
+    ctx.lineWidth = 1;
     for (let x = ((offsetX % step) + step) % step; x < canvas.width; x += step) {
       for (let y = ((offsetY % step) + step) % step; y < canvas.height; y += step) {
-        ctx.fillRect(x, y, 1, 1);
+        ctx.beginPath();
+        ctx.moveTo(x - 3, y);
+        ctx.lineTo(x + 3, y);
+        ctx.moveTo(x, y - 3);
+        ctx.lineTo(x, y + 3);
+        ctx.stroke();
       }
     }
   }
 
-  function drawArrow(x1, y1, x2, y2, targetRadius, color, width) {
+  function drawVector(x1, y1, x2, y2, targetRadius, color, width) {
     const angle = Math.atan2(y2 - y1, x2 - x1);
-    const tipX = x2 - Math.cos(angle) * (targetRadius + 4);
-    const tipY = y2 - Math.sin(angle) * (targetRadius + 4);
+    const tipX = x2 - Math.cos(angle) * (targetRadius + 5);
+    const tipY = y2 - Math.sin(angle) * (targetRadius + 5);
 
     ctx.beginPath();
     ctx.moveTo(x1, y1);
@@ -140,7 +145,7 @@
     ctx.lineWidth = width;
     ctx.stroke();
 
-    const head = 6;
+    const head = 5;
     ctx.beginPath();
     ctx.moveTo(tipX, tipY);
     ctx.lineTo(tipX - head * Math.cos(angle - Math.PI / 6), tipY - head * Math.sin(angle - Math.PI / 6));
@@ -152,7 +157,7 @@
 
   function draw() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    drawGrid();
+    drawCrosshairs();
 
     ctx.save();
     ctx.translate(offsetX, offsetY);
@@ -161,41 +166,46 @@
     for (const e of edges) {
       const highlight =
         hoveredNode && (e.srcNode === hoveredNode || e.dstNode === hoveredNode);
-      const baseColor =
-        e.link_type === "external_onion"
-          ? highlight
-            ? "rgba(242, 92, 42, 0.9)"
-            : "rgba(242, 92, 42, 0.35)"
-          : highlight
-            ? "rgba(229, 169, 59, 0.85)"
-            : "rgba(229, 169, 59, 0.28)";
-      const width = Math.min(3.5, 1 + Math.log2(e.weight || 1) * 0.8);
-      drawArrow(e.srcNode.x, e.srcNode.y, e.dstNode.x, e.dstNode.y, e.dstNode.r, baseColor, width);
+      const color = highlight
+        ? "#c8ff00"
+        : e.link_type === "external_onion"
+          ? "rgba(242, 242, 237, 0.32)"
+          : "rgba(102, 102, 96, 0.35)";
+      const width = highlight ? 1.8 : Math.min(2.6, 0.8 + Math.log2(e.weight || 1) * 0.6);
+      drawVector(e.srcNode.x, e.srcNode.y, e.dstNode.x, e.dstNode.y, e.dstNode.r, color, width);
     }
 
-    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.font = "10px ui-monospace, SFMono-Regular, Menlo, monospace";
     for (const n of nodes) {
       const isActive = n === hoveredNode || n === selectedNode;
-      const fill = n.page_count > 0 ? "#36c98e" : n.is_onion ? "#f25c2a" : "#e5a93b";
+      const fill = n.page_count > 0 ? "#c8ff00" : n.is_onion ? "#f2f2ed" : "#666660";
 
+      // Sharp square instrument markers for crawled nodes, circles for discovered
       if (isActive) {
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, n.r + 6, 0, 2 * Math.PI);
-        ctx.fillStyle = "rgba(242, 92, 42, 0.22)";
-        ctx.fill();
+        ctx.strokeStyle = "#c8ff00";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(n.x - n.r - 5, n.y - n.r - 5, (n.r + 5) * 2, (n.r + 5) * 2);
       }
 
-      ctx.beginPath();
-      ctx.arc(n.x, n.y, n.r, 0, 2 * Math.PI);
-      ctx.fillStyle = fill;
-      ctx.fill();
-      ctx.strokeStyle = "#100f0e";
-      ctx.lineWidth = 2;
-      ctx.stroke();
+      if (n.page_count > 0) {
+        ctx.fillStyle = fill;
+        ctx.fillRect(n.x - n.r, n.y - n.r, n.r * 2, n.r * 2);
+        ctx.strokeStyle = "#080808";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(n.x - n.r, n.y - n.r, n.r * 2, n.r * 2);
+      } else {
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, n.r, 0, 2 * Math.PI);
+        ctx.fillStyle = fill;
+        ctx.fill();
+        ctx.strokeStyle = "#080808";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
 
-      const label = n.id.length > 24 ? `${n.id.slice(0, 12)}…onion` : n.id;
-      ctx.fillStyle = isActive ? "#f0ebe3" : "#a89f92";
-      ctx.fillText(label, n.x + n.r + 6, n.y + 4);
+      const label = n.id.length > 24 ? `${n.id.slice(0, 12)}…ONION` : n.id.toUpperCase();
+      ctx.fillStyle = isActive ? "#c8ff00" : "#8f8f88";
+      ctx.fillText(label, n.x + n.r + 7, n.y + 3);
     }
 
     ctx.restore();
@@ -266,8 +276,8 @@
     draw();
     if (!hit) return;
     selectedEl.innerHTML =
-      `Inspecting <a class="mono" href="/hosts/${encodeURIComponent(hit.id)}">${hit.id}</a> ` +
-      `· ${hit.page_count} indexed pages · ${hit.avg_latency_ms} ms avg`;
+      `TARGET: <a class="mono" href="/hosts/${encodeURIComponent(hit.id)}">${hit.id}</a> ` +
+      `// ${hit.page_count} PAGES // ${hit.avg_latency_ms}MS AVG`;
   });
 
   reloadBtn.addEventListener("click", loadGraph);

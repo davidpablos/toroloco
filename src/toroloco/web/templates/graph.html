@@ -1,33 +1,35 @@
 {% extends "base.html" %}
-{% block title %}Topology Graph · ToroLoco{% endblock %}
+{% block title %}04 // Topology · TOROLOCO{% endblock %}
 {% block content %}
-<div class="page-head">
+<div class="hero-header">
   <div>
-    <div class="page-eyebrow">04 / Network Cartography</div>
-    <h1>Onion Topology Graph</h1>
+    <div class="eyebrow">SEC.04 // NETWORK CARTOGRAPHY</div>
+    <h1>Topology Graph</h1>
   </div>
-  <div id="graph-status" class="mono muted">Loading…</div>
+  <div id="graph-status" class="hero-note">LOADING…</div>
 </div>
 
-<section class="panel">
-  <div class="filter-bar">
-    <select id="graph-link-type">
-      <option value="">All cross-host links</option>
-      <option value="external_onion">External .onion links only</option>
-      <option value="external_clearnet">External clearnet links only</option>
-    </select>
-    <input type="number" id="graph-limit" class="input-sm" value="200" min="10" max="1500">
-    <button type="button" id="graph-reload">Reload</button>
-    <div id="graph-selected" class="mono muted"></div>
+<section class="frame">
+  <div class="frame-body">
+    <div class="filter-bar">
+      <select id="graph-link-type">
+        <option value="">All cross-host links</option>
+        <option value="external_onion">External .onion only</option>
+        <option value="external_clearnet">External clearnet only</option>
+      </select>
+      <input type="number" id="graph-limit" class="input-sm" value="200" min="10" max="1500">
+      <button type="button" id="graph-reload">RELOAD</button>
+      <div id="graph-selected" class="mono muted"></div>
+    </div>
   </div>
   <canvas id="graph-canvas"></canvas>
   <div class="graph-footer">
     <div class="legend">
-      <span><span class="dot dot-hub"></span>Crawled host</span>
-      <span><span class="dot dot-onion"></span>Discovered .onion v3</span>
-      <span><span class="dot dot-clearnet"></span>Clearnet bridge</span>
+      <span><span class="swatch swatch-crawled"></span>Crawled host (square)</span>
+      <span><span class="swatch swatch-onion"></span>Discovered .onion v3</span>
+      <span><span class="swatch swatch-clearnet"></span>Clearnet bridge</span>
     </div>
-    <div>Drag to pan · Scroll to zoom · Click any node to open dossier</div>
+    <div>Drag to pan · Scroll to zoom · Click node for dossier</div>
   </div>
 </section>
 

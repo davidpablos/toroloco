@@ -1,41 +1,40 @@
 {% extends "base.html" %}
-{% block title %}Search & Pages · ToroLoco{% endblock %}
+{% block title %}02 // Search · TOROLOCO{% endblock %}
 {% block content %}
-<div class="page-head">
+<div class="hero-header">
   <div>
-    <div class="page-eyebrow">02 / Full-Text Search &amp; Page Browser</div>
-    <h1>Indexed Pages</h1>
+    <div class="eyebrow">SEC.02 // GIN FULL-TEXT INDEX</div>
+    <h1>Search &amp; Pages</h1>
   </div>
-  <div class="mono muted">
-    {% if mode == 'fts' %}{{ total }} ranked hits{% else %}{{ results|length }} / {{ total }} pages{% endif %}
+  <div class="hero-note">
+    {% if mode == 'fts' %}{{ total }} RANKED HITS{% else %}{{ results|length }} / {{ total }} PAGES{% endif %}
   </div>
 </div>
 
-<section class="panel">
-  <form method="get" action="/search" class="filter-bar">
-    <input type="text" name="q" value="{{ q }}" class="input-wide" placeholder='PostgreSQL websearch query (e.g. "onion service" privacy -spam)'>
-    <input type="text" name="host" value="{{ host }}" class="input-mid" placeholder="Exact host filter">
-    <input type="text" name="status_code" value="{{ status_code }}" class="input-sm" placeholder="HTTP status">
-    <input type="text" name="language" value="{{ language }}" class="input-sm" placeholder="Lang (en)">
-    <button type="submit">Query</button>
-  </form>
-  <div class="mono muted">
-    {% if mode == 'fts' %}
-      GIN full-text index query: "{{ q }}" · ranked by ts_rank (title A > description B > text C)
-    {% else %}
-      Browsing latest indexed pages · enter a search term above for full-text ranking
-    {% endif %}
+<section class="frame">
+  <div class="frame-body">
+    <form method="get" action="/search" class="filter-bar">
+      <input type="text" name="q" value="{{ q }}" class="input-wide" placeholder='websearch query (e.g. "onion service" privacy -spam)'>
+      <input type="text" name="host" value="{{ host }}" class="input-mid" placeholder="exact host filter">
+      <input type="text" name="status_code" value="{{ status_code }}" class="input-sm" placeholder="status">
+      <input type="text" name="language" value="{{ language }}" class="input-sm" placeholder="lang (en)">
+      <button type="submit">RUN QUERY</button>
+    </form>
   </div>
 </section>
 
-<section class="panel">
+<section class="frame">
+  <div class="frame-bar">
+    <h2>{% if mode == 'fts' %}Ranked Results — "{{ q }}"{% else %}Indexed Entries{% endif %}</h2>
+    <span class="mono muted">{% if mode == 'fts' %}ts_rank(title:A > desc:B > body:C){% else %}ORDER BY fetched_at DESC{% endif %}</span>
+  </div>
   <table>
     <thead>
       <tr>
         {% if mode == 'fts' %}<th class="num">Rank</th>{% endif %}
         <th>Page</th>
         <th>Host</th>
-        <th>Status</th>
+        <th>HTTP</th>
         <th class="num">Latency</th>
       </tr>
     </thead>
@@ -48,11 +47,11 @@
           {% if row.meta_description %}
           <div class="subline">{{ row.meta_description[:180] }}</div>
           {% endif %}
-          <div class="mono subline">{{ row.canonical_url }}</div>
+          <div class="mono subline muted">{{ row.canonical_url }}</div>
         </td>
         <td class="mono"><a href="/hosts/{{ row.host }}">{{ row.host }}</a></td>
         <td>
-          <span class="badge {% if row.status_code < 400 %}badge-ok{% else %}badge-err{% endif %}">{{ row.status_code }}</span>
+          <span class="tag {% if row.status_code < 400 %}tag-ok{% else %}tag-err{% endif %}">{{ row.status_code }}</span>
         </td>
         <td class="num">{{ row.elapsed_ms }} ms</td>
       </tr>

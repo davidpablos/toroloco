@@ -3,67 +3,57 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}ToroLoco Explorer{% endblock %}</title>
+  <title>{% block title %}TOROLOCO // Explorer{% endblock %}</title>
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <div class="shell">
-    <aside class="rail">
-      <div class="brand-block">
-        <a href="/" class="brand-mark">
-          <span class="brand-pip"></span>
-          <span>TOROLOCO</span>
+  <header class="masthead">
+    <div class="masthead-top">
+      <a href="/" class="brand-lockup">
+        <span class="brand-word">TORO<span class="brand-accent">LOCO</span></span>
+        <span class="brand-meta">v{{ version }} // ONION TELEMETRY &amp; INDEX</span>
+      </a>
+
+      <div class="masthead-right">
+        <form method="get" action="/search" class="quick-search">
+          <input type="text" name="q" placeholder="QUERY INDEX…" aria-label="Quick search">
+          <button type="submit">FIND</button>
+        </form>
+        <div class="live-tag"><span class="live-square"></span><span>RO // AIR-GAPPED</span></div>
+      </div>
+    </div>
+
+    <div class="nav-strip">
+      <nav class="nav-inner">
+        <a href="/" class="{% if active_nav == 'overview' %}active{% endif %}">
+          <span class="nav-idx">01</span><span>Overview</span>
         </a>
-        <div class="brand-sub">v{{ version }} · Onion Cartography</div>
-      </div>
+        <a href="/search" class="{% if active_nav == 'search' %}active{% endif %}">
+          <span class="nav-idx">02</span><span>Search &amp; Pages</span>
+        </a>
+        <a href="/hosts" class="{% if active_nav == 'hosts' %}active{% endif %}">
+          <span class="nav-idx">03</span><span>Hosts</span>
+        </a>
+        <a href="/graph" class="{% if active_nav == 'graph' %}active{% endif %}">
+          <span class="nav-idx">04</span><span>Topology</span>
+        </a>
+        <a href="/frontier" class="{% if active_nav == 'frontier' %}active{% endif %}">
+          <span class="nav-idx">05</span><span>Frontier</span>
+        </a>
+        <div class="nav-spacer"></div>
+        <a href="/docs" target="_blank" rel="noopener" class="nav-util">OpenAPI ↗</a>
+        <a href="/api/v1/stats" target="_blank" rel="noopener" class="nav-util">JSON ↗</a>
+      </nav>
+    </div>
+  </header>
 
-      <form method="get" action="/search" class="rail-search">
-        <div class="rail-section-label">Quick Search</div>
-        <input type="text" name="q" placeholder="Search indexed pages…" aria-label="Quick search">
-      </form>
+  <main class="wrap">
+    {% block content %}{% endblock %}
+  </main>
 
-      <div>
-        <div class="rail-section-label">Explorer</div>
-        <nav class="rail-nav">
-          <a href="/" class="{% if active_nav == 'overview' %}active{% endif %}">
-            <span>Overview</span><span class="nav-tag">01</span>
-          </a>
-          <a href="/search" class="{% if active_nav == 'search' %}active{% endif %}">
-            <span>Search &amp; Pages</span><span class="nav-tag">02</span>
-          </a>
-          <a href="/hosts" class="{% if active_nav == 'hosts' %}active{% endif %}">
-            <span>Hosts &amp; Authority</span><span class="nav-tag">03</span>
-          </a>
-          <a href="/graph" class="{% if active_nav == 'graph' %}active{% endif %}">
-            <span>Topology Graph</span><span class="nav-tag">04</span>
-          </a>
-          <a href="/frontier" class="{% if active_nav == 'frontier' %}active{% endif %}">
-            <span>Frontier Audit</span><span class="nav-tag">05</span>
-          </a>
-        </nav>
-      </div>
-
-      <div>
-        <div class="rail-section-label">Interfaces</div>
-        <nav class="rail-nav">
-          <a href="/docs" target="_blank" rel="noopener">
-            <span>OpenAPI / Swagger</span><span class="nav-tag">API</span>
-          </a>
-          <a href="/api/v1/stats" target="_blank" rel="noopener">
-            <span>Raw Stats JSON</span><span class="nav-tag">JSON</span>
-          </a>
-        </nav>
-      </div>
-
-      <div class="rail-footer">
-        <div class="status-pill"><span class="status-dot"></span><span>READ-ONLY · AIR-GAPPED</span></div>
-        <div>Role: toroloco_ro · Zero external CDNs</div>
-      </div>
-    </aside>
-
-    <main class="canvas">
-      {% block content %}{% endblock %}
-    </main>
-  </div>
+  <footer class="site-footer">
+    <span>TOROLOCO // POSTGRESQL 17 (toroloco_ro) · ZERO EXTERNAL CDNs</span>
+    <span>CSP: default-src 'self' · img-src 'none' · referrer: no-referrer</span>
+  </footer>
 </body>
 </html>

@@ -1,46 +1,46 @@
 {% extends "base.html" %}
-{% block title %}Overview · ToroLoco{% endblock %}
+{% block title %}01 // Overview · TOROLOCO{% endblock %}
 {% block content %}
-<div class="page-head">
+<div class="hero-header">
   <div>
-    <div class="page-eyebrow">01 / Telemetry &amp; Inventory</div>
+    <div class="eyebrow">SEC.01 // SYSTEM TELEMETRY</div>
     <h1>Crawl Overview</h1>
   </div>
-  <div class="mono muted">PostgreSQL 17 · GIN FTS · SKIP LOCKED</div>
+  <div class="hero-note">POSTGRES 17 · GIN FTS · SKIP LOCKED</div>
 </div>
 
-<div class="kpi-strip">
-  <div class="kpi-cell accent">
-    <div class="kpi-label">Pages Indexed</div>
-    <div class="kpi-value">{{ stats.pages_total }}</div>
+<div class="matrix">
+  <div class="metric metric-primary">
+    <div class="metric-label">Pages Indexed</div>
+    <div class="metric-value">{{ stats.pages_total }}</div>
   </div>
-  <div class="kpi-cell">
-    <div class="kpi-label">Observed Hosts</div>
-    <div class="kpi-value">{{ stats.hosts_total }}</div>
+  <div class="metric">
+    <div class="metric-label">Observed Hosts</div>
+    <div class="metric-value">{{ stats.hosts_total }}</div>
   </div>
-  <div class="kpi-cell">
-    <div class="kpi-label">Directed Edges</div>
-    <div class="kpi-value">{{ stats.links_total }}</div>
+  <div class="metric">
+    <div class="metric-label">Graph Edges</div>
+    <div class="metric-value">{{ stats.links_total }}</div>
   </div>
-  <div class="kpi-cell">
-    <div class="kpi-label">Frontier Pending</div>
-    <div class="kpi-value">{{ stats.frontier_pending }}</div>
+  <div class="metric">
+    <div class="metric-label">Frontier Pending</div>
+    <div class="metric-value metric-value-acid">{{ stats.frontier_pending }}</div>
   </div>
-  <div class="kpi-cell">
-    <div class="kpi-label">Avg Tor Latency</div>
-    <div class="kpi-value">{{ stats.avg_elapsed_ms }}<span class="kpi-unit">ms</span></div>
+  <div class="metric">
+    <div class="metric-label">Avg Tor Latency</div>
+    <div class="metric-value">{{ stats.avg_elapsed_ms }}<span class="metric-unit">ms</span></div>
   </div>
-  <div class="kpi-cell">
-    <div class="kpi-label">Near-Duplicates</div>
-    <div class="kpi-value">{{ stats.pages_near_duplicate }}</div>
+  <div class="metric">
+    <div class="metric-label">Near-Duplicates</div>
+    <div class="metric-value">{{ stats.pages_near_duplicate }}</div>
   </div>
 </div>
 
-<div class="split-2">
-  <section class="panel">
-    <div class="panel-head">
+<div class="asymmetric-grid">
+  <section class="frame">
+    <div class="frame-bar">
       <h2>Top Crawled Hosts</h2>
-      <a href="/hosts" class="mono">View all →</a>
+      <a href="/hosts">ALL HOSTS →</a>
     </div>
     <table>
       <thead>
@@ -60,14 +60,14 @@
     </table>
   </section>
 
-  <section class="panel">
-    <div class="panel-head">
-      <h2>Recent Crawl Runs</h2>
-      <a href="/frontier" class="mono">Frontier →</a>
+  <section class="frame">
+    <div class="frame-bar">
+      <h2>Recent Runs</h2>
+      <a href="/frontier">FRONTIER →</a>
     </div>
     <table>
       <thead>
-        <tr><th>Run</th><th>Scope</th><th class="num">OK / Err</th><th>Status</th></tr>
+        <tr><th>Run ID</th><th>Scope</th><th class="num">OK / ERR</th><th>State</th></tr>
       </thead>
       <tbody>
         {% for run in runs %}
@@ -76,7 +76,7 @@
           <td class="mono muted">{{ run.scope_mode }}</td>
           <td class="num">{{ run.pages_fetched }} / {{ run.pages_failed }}</td>
           <td>
-            <span class="badge {% if run.status == 'completed' %}badge-ok{% elif run.status == 'running' %}badge-signal{% else %}badge-warn{% endif %}">
+            <span class="tag {% if run.status == 'completed' %}tag-ok{% elif run.status == 'running' %}tag-acid{% else %}tag-warn{% endif %}">
               {{ run.status }}
             </span>
           </td>
@@ -89,24 +89,24 @@
   </section>
 </div>
 
-<section class="panel">
-  <div class="panel-head">
+<section class="frame">
+  <div class="frame-bar">
     <h2>Latest Indexed Pages</h2>
-    <a href="/search" class="mono">Search &amp; Filter →</a>
+    <a href="/search">SEARCH &amp; FILTER →</a>
   </div>
   <table>
     <thead>
-      <tr><th>Title &amp; URL</th><th>Status</th><th class="num">Latency</th><th>Tor Node</th></tr>
+      <tr><th>Title &amp; Canonical URL</th><th>HTTP</th><th class="num">Latency</th><th>Node</th></tr>
     </thead>
     <tbody>
       {% for page in recent_pages %}
       <tr>
         <td>
           <a href="/pages/{{ page.id }}"><strong>{{ page.title or "(untitled)" }}</strong></a>
-          <div class="mono subline">{{ page.canonical_url }}</div>
+          <div class="mono subline muted">{{ page.canonical_url }}</div>
         </td>
         <td>
-          <span class="badge {% if page.status_code < 400 %}badge-ok{% else %}badge-err{% endif %}">{{ page.status_code }}</span>
+          <span class="tag {% if page.status_code < 400 %}tag-ok{% else %}tag-err{% endif %}">{{ page.status_code }}</span>
         </td>
         <td class="num">{{ page.elapsed_ms }} ms</td>
         <td class="mono muted">{{ page.tor_node_name }}</td>

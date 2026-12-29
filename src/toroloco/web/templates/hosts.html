@@ -1,23 +1,23 @@
 {% extends "base.html" %}
-{% block title %}Hosts & Authority · ToroLoco{% endblock %}
+{% block title %}03 // Hosts · TOROLOCO{% endblock %}
 {% block content %}
-<div class="page-head">
+<div class="hero-header">
   <div>
-    <div class="page-eyebrow">03 / Domain Intelligence</div>
+    <div class="eyebrow">SEC.03 // DOMAIN INTELLIGENCE</div>
     <h1>Hosts &amp; Authority</h1>
   </div>
-  <div class="mono muted">Ranked by distinct referring hosts · {{ hosts|length }} shown</div>
+  <div class="hero-note">SORTED BY REFERRING HOSTS · {{ hosts|length }} SHOWN</div>
 </div>
 
-<section class="panel">
+<section class="frame">
   <table>
     <thead>
       <tr>
         <th>Host</th>
-        <th class="num">Referring Hosts</th>
+        <th class="num">Referring</th>
         <th class="num">Pages</th>
         <th>Uptime</th>
-        <th class="num">OK / Err</th>
+        <th class="num">OK / ERR</th>
         <th class="num">Avg Latency</th>
         <th class="num">Last HTTP</th>
       </tr>
@@ -27,12 +27,12 @@
       <tr>
         <td class="mono">
           <a href="/hosts/{{ h.host }}">{{ h.host }}</a>
-          {% if h.host.endswith('.onion') %}<span class="badge badge-signal">v3</span>{% endif %}
+          {% if h.host.endswith('.onion') %}<span class="tag tag-acid">v3</span>{% endif %}
         </td>
         <td class="num"><strong>{{ h.referring_hosts }}</strong></td>
         <td class="num">{{ h.page_count }}</td>
         <td>
-          <span class="badge {% if h.uptime_pct >= 80 %}badge-ok{% elif h.uptime_pct >= 40 %}badge-warn{% else %}badge-err{% endif %}">
+          <span class="tag {% if h.uptime_pct >= 80 %}tag-ok{% elif h.uptime_pct >= 40 %}tag-warn{% else %}tag-err{% endif %}">
             {{ h.uptime_pct }}%
           </span>
         </td>

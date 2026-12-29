@@ -1,18 +1,18 @@
 {% extends "base.html" %}
-{% block title %}{{ page.title or page.canonical_url }} · ToroLoco{% endblock %}
+{% block title %}{{ page.title or page.canonical_url }} · TOROLOCO{% endblock %}
 {% block content %}
-<div class="page-head">
+<div class="hero-header">
   <div>
-    <div class="page-eyebrow">Page Dossier · #{{ page.id }}</div>
+    <div class="eyebrow">PAGE DOSSIER // #{{ page.id }}</div>
     <h1>{{ page.title or "(untitled page)" }}</h1>
   </div>
-  <span class="badge {% if page.status_code < 400 %}badge-ok{% else %}badge-err{% endif %}">
-    HTTP {{ page.status_code }} · {{ page.elapsed_ms }} ms
+  <span class="tag {% if page.status_code < 400 %}tag-acid{% else %}tag-err{% endif %}">
+    HTTP {{ page.status_code }} · {{ page.elapsed_ms }} MS
   </span>
 </div>
 
-<section class="panel">
-  <h2>Metadata &amp; Transport Fingerprints</h2>
+<section class="frame">
+  <div class="frame-bar"><h2>Metadata &amp; Transport Fingerprints</h2></div>
   <table class="kv-table">
     <tbody>
       <tr><th>Canonical URL</th><td class="mono">{{ page.canonical_url }}</td></tr>
@@ -26,7 +26,7 @@
         <td class="mono">
           SHA-256: {{ page.content_sha256 or "-" }}<br>
           SimHash: {{ page.simhash or "-" }}
-          {% if page.is_near_duplicate %}<span class="badge badge-warn">NEAR DUPLICATE</span>{% endif %}
+          {% if page.is_near_duplicate %}<span class="tag tag-warn">NEAR DUPLICATE</span>{% endif %}
         </td>
       </tr>
       <tr><th>Meta Description</th><td>{{ page.meta_description or "-" }}</td></tr>
@@ -49,26 +49,27 @@
 </section>
 
 {% if page.text_content %}
-<section class="panel">
-  <div class="panel-head">
+<section class="frame">
+  <div class="frame-bar">
     <h2>Extracted Visible Text</h2>
-    <span class="badge badge-ok">text_and_metadata</span>
+    <span class="tag tag-ok">text_and_metadata</span>
   </div>
-  <div class="reading-body">{{ page.text_content[:12000] }}</div>
+  <div class="frame-body">
+    <div class="reading-body">{{ page.text_content[:12000] }}</div>
+  </div>
 </section>
 {% else %}
 <div class="callout">
-  <strong>Body text not persisted (<code>metadata_only</code> mode).</strong>
-  By default ToroLoco discards raw page text after hashing (SHA-256 &amp; SimHash) for OpSec safety.
-  To store and read clean extracted text here (and index it in full-text search), set
-  <code>TOROLOCO_STORAGE_MODE=text_and_metadata</code> in <code>.env</code> or pass
-  <code>--storage-mode text_and_metadata</code>.
+  <strong>BODY TEXT NOT PERSISTED (<code>metadata_only</code>).</strong>
+  Set <code>TOROLOCO_STORAGE_MODE=text_and_metadata</code> in <code>.env</code> or pass
+  <code>--storage-mode text_and_metadata</code> (or run <code>make docker-crawl-text</code>) to store
+  and read extracted visible text here.
 </div>
 {% endif %}
 
 <div class="split-2">
-  <section class="panel">
-    <h2>Outbound Links ({{ page.outbound_links|length }})</h2>
+  <section class="frame">
+    <div class="frame-bar"><h2>Outbound Links ({{ page.outbound_links|length }})</h2></div>
     <table>
       <thead><tr><th>Target</th><th>Type</th><th>Anchor</th></tr></thead>
       <tbody>
@@ -76,9 +77,9 @@
         <tr>
           <td class="mono">
             <a href="/hosts/{{ link.target_host }}">{{ link.target_host }}</a>
-            <div class="subline">{{ link.target_canonical_url }}</div>
+            <div class="subline muted">{{ link.target_canonical_url }}</div>
           </td>
-          <td><span class="badge {% if link.link_type == 'external_onion' %}badge-signal{% elif link.link_type == 'external_clearnet' %}badge-warn{% else %}badge-ok{% endif %}">{{ link.link_type }}</span></td>
+          <td><span class="tag {% if link.link_type == 'external_onion' %}tag-acid{% elif link.link_type == 'external_clearnet' %}tag-warn{% else %}tag-ok{% endif %}">{{ link.link_type }}</span></td>
           <td>{{ link.anchor_text or "-" }}</td>
         </tr>
         {% else %}
@@ -88,8 +89,8 @@
     </table>
   </section>
 
-  <section class="panel">
-    <h2>Inbound Links ({{ page.inbound_links|length }})</h2>
+  <section class="frame">
+    <div class="frame-bar"><h2>Inbound Links ({{ page.inbound_links|length }})</h2></div>
     <table>
       <thead><tr><th>Source</th><th>Anchor</th></tr></thead>
       <tbody>
@@ -97,7 +98,7 @@
         <tr>
           <td class="mono">
             <a href="/hosts/{{ link.source_host }}">{{ link.source_host }}</a>
-            <div class="subline">{{ link.source_canonical_url }}</div>
+            <div class="subline muted">{{ link.source_canonical_url }}</div>
           </td>
           <td>{{ link.anchor_text or "-" }}</td>
         </tr>

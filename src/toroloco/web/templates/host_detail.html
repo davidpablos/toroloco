@@ -1,59 +1,61 @@
 {% extends "base.html" %}
-{% block title %}{{ host_detail.host }} · ToroLoco{% endblock %}
+{% block title %}{{ host_detail.host }} · TOROLOCO{% endblock %}
 {% block content %}
-<div class="page-head">
+<div class="hero-header">
   <div>
-    <div class="page-eyebrow">Host Dossier</div>
+    <div class="eyebrow">HOST DOSSIER</div>
     <h1 class="mono">{{ host_detail.host }}</h1>
   </div>
   {% if host_detail.host.endswith('.onion') %}
-  <span class="badge badge-signal">TOR v3 HIDDEN SERVICE</span>
+  <span class="tag tag-acid">TOR v3 ONION</span>
   {% else %}
-  <span class="badge badge-warn">CLEARNET HOST</span>
+  <span class="tag tag-warn">CLEARNET</span>
   {% endif %}
 </div>
 
-<div class="kpi-strip">
-  <div class="kpi-cell accent">
-    <div class="kpi-label">Indexed Pages</div>
-    <div class="kpi-value">{{ host_detail.total_pages }}</div>
+<div class="matrix">
+  <div class="metric metric-primary">
+    <div class="metric-label">Indexed Pages</div>
+    <div class="metric-value">{{ host_detail.total_pages }}</div>
   </div>
-  <div class="kpi-cell">
-    <div class="kpi-label">Uptime</div>
-    <div class="kpi-value">{{ host_detail.uptime_pct }}<span class="kpi-unit">%</span></div>
+  <div class="metric">
+    <div class="metric-label">Uptime</div>
+    <div class="metric-value metric-value-acid">{{ host_detail.uptime_pct }}<span class="metric-unit">%</span></div>
   </div>
-  <div class="kpi-cell">
-    <div class="kpi-label">Avg Latency</div>
-    <div class="kpi-value">{{ host_detail.avg_latency_ms }}<span class="kpi-unit">ms</span></div>
+  <div class="metric">
+    <div class="metric-label">Avg Latency</div>
+    <div class="metric-value">{{ host_detail.avg_latency_ms }}<span class="metric-unit">ms</span></div>
   </div>
-  <div class="kpi-cell">
-    <div class="kpi-label">OK / Err</div>
-    <div class="kpi-value">{{ host_detail.success_count }} / {{ host_detail.error_count }}</div>
+  <div class="metric">
+    <div class="metric-label">OK / ERR</div>
+    <div class="metric-value">{{ host_detail.success_count }}/{{ host_detail.error_count }}</div>
   </div>
-  <div class="kpi-cell">
-    <div class="kpi-label">Inbound Hosts</div>
-    <div class="kpi-value">{{ host_detail.inbound_hosts|length }}</div>
+  <div class="metric">
+    <div class="metric-label">Inbound Hosts</div>
+    <div class="metric-value">{{ host_detail.inbound_hosts|length }}</div>
   </div>
-  <div class="kpi-cell">
-    <div class="kpi-label">Detected Mirrors</div>
-    <div class="kpi-value">{{ host_detail.mirror_hosts|length }}</div>
+  <div class="metric">
+    <div class="metric-label">Mirrors</div>
+    <div class="metric-value">{{ host_detail.mirror_hosts|length }}</div>
   </div>
 </div>
 
 {% if host_detail.mirror_hosts %}
-<section class="panel">
-  <h2>Detected Content Mirrors (Identical SHA-256)</h2>
-  <div class="chip-list">
-    {% for m in host_detail.mirror_hosts %}
-    <a class="chip mono" href="/hosts/{{ m }}">{{ m }}</a>
-    {% endfor %}
+<section class="frame">
+  <div class="frame-bar"><h2>Detected Content Mirrors (Identical SHA-256)</h2></div>
+  <div class="frame-body">
+    <div class="chip-list">
+      {% for m in host_detail.mirror_hosts %}
+      <a class="chip mono" href="/hosts/{{ m }}">{{ m }}</a>
+      {% endfor %}
+    </div>
   </div>
 </section>
 {% endif %}
 
 <div class="split-2">
-  <section class="panel">
-    <h2>Inbound Referring Hosts</h2>
+  <section class="frame">
+    <div class="frame-bar"><h2>Inbound Referring Hosts</h2></div>
     <table>
       <thead><tr><th>Source Host</th><th class="num">Links</th></tr></thead>
       <tbody>
@@ -66,15 +68,15 @@
     </table>
   </section>
 
-  <section class="panel">
-    <h2>Outbound Target Hosts</h2>
+  <section class="frame">
+    <div class="frame-bar"><h2>Outbound Target Hosts</h2></div>
     <table>
       <thead><tr><th>Target Host</th><th>Type</th><th class="num">Links</th></tr></thead>
       <tbody>
         {% for row in host_detail.outbound_hosts %}
         <tr>
           <td class="mono"><a href="/hosts/{{ row.host }}">{{ row.host }}</a></td>
-          <td><span class="badge {% if row.link_type == 'external_onion' %}badge-signal{% else %}badge-warn{% endif %}">{{ row.link_type }}</span></td>
+          <td><span class="tag {% if row.link_type == 'external_onion' %}tag-acid{% else %}tag-warn{% endif %}">{{ row.link_type }}</span></td>
           <td class="num">{{ row.link_count }}</td>
         </tr>
         {% else %}
@@ -85,18 +87,18 @@
   </section>
 </div>
 
-<section class="panel">
-  <h2>Crawled Pages ({{ host_detail.total_pages }})</h2>
+<section class="frame">
+  <div class="frame-bar"><h2>Crawled Pages ({{ host_detail.total_pages }})</h2></div>
   <table>
-    <thead><tr><th>Title &amp; URL</th><th>Status</th><th class="num">Latency</th></tr></thead>
+    <thead><tr><th>Title &amp; URL</th><th>HTTP</th><th class="num">Latency</th></tr></thead>
     <tbody>
       {% for page in host_detail.pages %}
       <tr>
         <td>
           <a href="/pages/{{ page.id }}"><strong>{{ page.title or "(untitled)" }}</strong></a>
-          <div class="mono subline">{{ page.canonical_url }}</div>
+          <div class="mono subline muted">{{ page.canonical_url }}</div>
         </td>
-        <td><span class="badge {% if page.status_code < 400 %}badge-ok{% else %}badge-err{% endif %}">{{ page.status_code }}</span></td>
+        <td><span class="tag {% if page.status_code < 400 %}tag-ok{% else %}tag-err{% endif %}">{{ page.status_code }}</span></td>
         <td class="num">{{ page.elapsed_ms }} ms</td>
       </tr>
       {% else %}
