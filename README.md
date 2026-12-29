@@ -66,8 +66,11 @@ flowchart LR
   - **Hop-by-hop redirect validation** + SSRF guard blocking private/loopback/internal container hosts.
   - **Text/HTML/XML MIME allowlist** evaluated *before* reading the response stream — never downloads images, videos, archives, or binaries.
   - Hard streaming byte cap (default 2 MiB) to stop zip-bombs and tarpits immediately.
-  - Pluggable blocklist supporting plain domains, **Ahmia-compatible SHA-256 host hashes**, and keyword filters (checked both pre-fetch and post-fetch).
+  - Pluggable blocklist supporting plain domains, **MD5 (official Ahmia blacklist) & SHA-256 host hashes**, and keyword filters (checked both pre-fetch and post-fetch).
   - Defaults to `metadata_only` persistence + exact (SHA-256) and near-duplicate (**64-bit SimHash**) content detection.
+- **Breadth-First Discovery & Dynamic Wave Scaling**:
+  - Built-in **`toroloco discover-ahmia`** seeder queries Ahmia's official `.onion` strictly over Tor and enqueues validated v3 `.onion` targets.
+  - Priority-first scheduling (`seeds 20 > Onion-Location 15 > external .onion 10 > internal 0`) paired with root `.onion` per-domain caps (`--max-pages-per-host`) and automatic **soft → hard wave expansion** (`--hard-max-pages-per-host`, doubling `5 → 10 → 20 → 40` when breadth exhausts).
 - **Web Explorer & Full Observability Stack**:
   - **FastAPI REST API (`/api/v1/*`, `/docs`) + Air-Gapped Web Explorer UI** (`http://127.0.0.1:8080`): full-text search, host intelligence dossiers, mirror detection, frontier audit, and an interactive HTML5 Canvas onion topology graph with zero external CDNs (`CSP: default-src 'self'; img-src 'none'`).
   - **Grafana + Prometheus + Postgres Exporter** provisioned as code (`http://127.0.0.1:3000` & `:9090`): real-time crawl rate, Tor latency p50/p95 histograms, worker saturation, `NEWNYM` rotations, and deep read-only PostgreSQL analytics via dedicated `toroloco_ro` role.
@@ -92,6 +95,16 @@ make docker-tor-check
 
 # 4. Run an isolated crawl with the live TUI dashboard
 make docker-crawl
+
+# 4b. (Recommended) Discovery & Dynamic Wave Mode: seed from Ahmia over Tor,
+#     then crawl across domains with automatic wave scaling (5 -> 10 -> 20 -> 40)
+make docker-discover Q="privacy linux wiki"
+docker compose run --rm crawler crawl \
+  --max-pages 500 \
+  --max-depth 3 \
+  --max-pages-per-host 5 \
+  --hard-max-pages-per-host 40 \
+  --tui
 
 # 5. Explore results visually (localhost only, read-only PostgreSQL role):
 #    • FastAPI Web Explorer UI & OpenAPI docs: http://127.0.0.1:8080  (/docs)

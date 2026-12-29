@@ -175,6 +175,34 @@ make docker-reset-db
 #   -c "TRUNCATE TABLE pages, links, hosts, frontier, crawl_runs RESTART IDENTITY CASCADE;"
 ```
 
+### Discovery Mode: Ahmia Seeding + External Prioritization + Dynamic Wave Scaling
+
+When mapping the `.onion` ecosystem broadly (instead of indexing hundreds of internal pages from a single seed), combine three built-in mechanisms:
+
+1. **Ahmia Tor Discovery (`discover-ahmia`)**: Queries Ahmia's official v3 `.onion` strictly through `TorPool` (zero clearnet DNS leaks), extracts candidate v3 `.onion` targets from search results, filters them against `UrlSafetyPolicy` and your MD5/SHA-256 blocklist, and enqueues them into `frontier` at `priority=15`.
+2. **Priority-First Frontier Ordering**: `claim_next()` orders by `(priority DESC, depth ASC, last_claimed_at ASC, id ASC)`:
+   - Seeds: `20`
+   - Ahmia discoveries & `Onion-Location` headers: `15`
+   - Discovered `external_onion` links: `10`
+   - Discovered `external_clearnet` links: `5`
+   - Internal links: `0`
+3. **Root-Domain Soft → Hard Wave Scaling**:
+   - `--max-pages-per-host` caps successful pages across the **entire root `<56chars>.onion` domain** (summing all subdomains such as `www.`, `doc.`, `search.`, `iso.`) so one multi-subdomain site cannot consume the budget.
+   - When `--hard-max-pages-per-host` is higher than `--max-pages-per-host` and all pending hosts have hit the current wave cap, the engine automatically doubles the wave limit (`5 → 10 → 20 → 40`) up to the hard ceiling instead of stopping idle — while any newly discovered external `.onion` still jumps immediately to the front of the queue (`priority=10`, `0` pages).
+
+```bash
+# Step 1: Discover fresh v3 .onion services via Ahmia over Tor (use --dry-run to preview)
+make docker-discover Q="privacy linux wiki"
+
+# Step 2: Crawl with dynamic wave scaling (soft=5 -> waves 10, 20 -> hard ceiling 40)
+docker compose run --rm crawler crawl \
+  --max-pages 500 \
+  --max-depth 3 \
+  --max-pages-per-host 5 \
+  --hard-max-pages-per-host 40 \
+  --tui
+```
+
 ### Resuming After Interruption
 - Sending `SIGINT` (`Ctrl+C`) or `SIGTERM` drains in-flight requests cleanly and marks the run `stopped`.
 - If a worker container crashes abruptly (`SIGKILL`), any `in_progress` row whose `claimed_at` lease exceeds `storage.stale_lease_seconds` (default `900s`) is automatically reclaimed back to `pending` on the next initialization without disturbing live sibling workers.

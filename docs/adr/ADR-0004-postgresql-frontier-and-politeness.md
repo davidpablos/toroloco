@@ -15,7 +15,8 @@ A serious web crawler quickly accumulates hundreds of thousands to millions of d
 We use **PostgreSQL 17** via **`asyncpg`** (connection pooled) behind a clean `CrawlRepository` protocol (`src/toroloco/storage/repository.py`):
 
 1. **Contention-Free Distributed Frontier (`FOR UPDATE OF f SKIP LOCKED`)**:
-   - `claim_next()` executes an atomic CTE that skips busy/cooled hosts, orders by `(depth ASC, last_claimed_at ASC, priority DESC, id ASC)` for **domain-fair scheduling**, locks one eligible row with `SKIP LOCKED`, transitions it to `in_progress` with a `claimed_at` lease timestamp, and updates `hosts.last_claimed_at`.
+   - `claim_next()` executes an atomic CTE that skips busy/cooled hosts and root `.onion` domains at their current page cap, orders by `(priority DESC, depth ASC, last_claimed_at ASC, id ASC)` to prioritize external `.onion` discovery while keeping **domain-fair scheduling**, locks one eligible row with `SKIP LOCKED`, transitions it to `in_progress` with a `claimed_at` lease timestamp, and updates `hosts.last_claimed_at`.
+   - When `hard_max_pages_per_host > max_pages_per_host` and no eligible hosts remain in the current wave, the engine dynamically doubles the active wave cap (`soft → 2× → ... → hard`) instead of stalling idle.
    - Multiple `crawler` containers can run concurrently against the same PostgreSQL instance with zero duplicate claims.
 2. **High-Scale Indexing & Bulk Ingestion**:
    - **Partial indexes** (`WHERE status = 'pending'` and `WHERE status = 'in_progress'`) keep scheduler and lease-recovery indexes tiny even when `frontier` contains millions of completed URLs.
