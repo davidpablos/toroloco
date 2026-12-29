@@ -117,7 +117,8 @@ Configuration can be supplied via YAML (`--config examples/toroloco.yaml`), envi
 | `TOROLOCO_MAX_CONCURRENCY` | `8` | Number of concurrent async worker coroutines |
 | `TOROLOCO_MAX_DEPTH` | `2` | Maximum link traversal depth from seeds |
 | `TOROLOCO_MAX_PAGES` | `500` | Maximum pages claimed per run |
-| `TOROLOCO_MAX_PAGES_PER_HOST` | `0` (`15` in Compose) | Cap successful pages per host (`0` = unlimited) to force breadth |
+| `TOROLOCO_MAX_PAGES_PER_HOST` | `0` (`15` in Compose) | Initial/soft cap per root `.onion` domain (`0` = unlimited) |
+| `TOROLOCO_HARD_MAX_PAGES_PER_HOST` | `0` (`50` in Compose) | Dynamic wave ceiling (`cap × 2`) when all pending hosts hit soft cap (`0` = static) |
 | `TOROLOCO_PRIORITIZE_EXTERNAL` | `true` | Prioritize external `.onion` (10) & `Onion-Location` (15) over internal links (0) |
 | `TOROLOCO_PER_HOST_DELAY` | `3.0` | Minimum seconds between requests to the same host |
 | `TOROLOCO_BLOCKLIST_PATH` | `None` | Path to blocklist file (hosts, SHA-256 hashes, `keyword:...`) |
@@ -157,10 +158,17 @@ docker compose run --rm crawler crawl \
   --max-pages 50 \
   --tui
 
-# 5. Resume the existing frontier without adding new seeds
-docker compose run --rm crawler crawl --tui
+# 5. Discover fresh v3 .onion seeds via Ahmia over Tor and enqueue into PostgreSQL
+make docker-discover Q="privacy linux wiki"
 
-# 6. Wipe ALL crawled data from PostgreSQL and start fresh (keeps schema, indexes & containers)
+# 6. Resume the existing frontier with dynamic wave cap (5 -> 10 -> 20 -> 40)
+docker compose run --rm crawler crawl \
+  --max-pages 500 \
+  --max-pages-per-host 5 \
+  --hard-max-pages-per-host 40 \
+  --tui
+
+# 7. Wipe ALL crawled data from PostgreSQL and start fresh (keeps schema, indexes & containers)
 make docker-reset-db
 # Equivalent raw command:
 # docker compose exec -T postgres psql -U toroloco -d toroloco \

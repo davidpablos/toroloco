@@ -13,7 +13,8 @@ scope:
   mode: onion_only # onion_only | clearnet_via_tor | both
   max_depth: 2
   max_pages: 500
-  max_pages_per_host: 15 # 0 = unlimited; caps pages per domain to force breadth
+  max_pages_per_host: 15 # initial/soft cap per root .onion domain (0 = unlimited)
+  hard_max_pages_per_host: 50 # dynamic wave ceiling when all hosts hit soft cap (0 = static)
   prioritize_external_links: true # prioritize external .onion links over internal links
   allow_subdomains: true
   allowed_domains: []

@@ -65,7 +65,10 @@ class CrawlerEngine:
         self._stop_event = asyncio.Event()
         self._pages_claimed = 0
         self._claim_lock = asyncio.Lock()
+        self._wave_lock = asyncio.Lock()
         self._active_workers = 0
+        self._current_host_cap = config.scope.max_pages_per_host
+        self._wave_generation = 0
 
     def request_stop(self) -> None:
         """Signal all workers to stop claiming new URLs and drain in-flight tasks cleanly."""
@@ -101,6 +104,8 @@ class CrawlerEngine:
         self._stop_event.clear()
         self._pages_claimed = 0
         self._active_workers = 0
+        self._current_host_cap = self.config.scope.max_pages_per_host
+        self._wave_generation = 0
 
         await self.repo.initialize()
         if self._owns_tor_pool:
@@ -166,11 +171,35 @@ class CrawlerEngine:
             db_cooldown = await self.repo.get_active_cooldown_hosts()
             item = await self.repo.claim_next(
                 unavailable | db_cooldown,
-                max_pages_per_host=self.config.scope.max_pages_per_host,
+                max_pages_per_host=self._current_host_cap,
             )
             if item is not None:
                 self._pages_claimed += 1
             return item
+
+    async def _try_expand_wave_cap(
+        self, expected_generation: int, pending: int, stats: CrawlStats
+    ) -> bool:
+        """Dynamically double per-host soft cap up to hard_max_pages_per_host when wave stalls."""
+        hard_cap = self.config.scope.hard_max_pages_per_host
+        async with self._wave_lock:
+            if self._wave_generation != expected_generation:
+                return True
+            if self._current_host_cap <= 0 or hard_cap <= self._current_host_cap:
+                return False
+            old_cap = self._current_host_cap
+            new_cap = min(hard_cap, old_cap * 2)
+            self._current_host_cap = new_cap
+            self._wave_generation += 1
+            stats.last_status = f"WAVE CAP {old_cap} -> {new_cap} ({pending} pending)"
+            logger.info(
+                "crawl_wave_cap_expanded",
+                old_cap=old_cap,
+                new_cap=new_cap,
+                hard_cap=hard_cap,
+                pending=pending,
+            )
+            return True
 
     async def _worker_loop(
         self,
@@ -179,6 +208,7 @@ class CrawlerEngine:
         on_progress: ProgressCallback | None,
     ) -> None:
         idle_cycles = 0
+        seen_wave = self._wave_generation
         # Wait at least per_host_delay + 1s before concluding all pending hosts are capped/cooled
         max_idle_cycles = max(10, int((self.config.crawler.per_host_delay_seconds + 1.0) / 0.15))
         while not self._stop_event.is_set():
@@ -192,18 +222,28 @@ class CrawlerEngine:
                 self.metrics.frontier_pending.set(pending)
                 if pending == 0 and self._active_workers == 0:
                     break
+                if self._wave_generation != seen_wave:
+                    seen_wave = self._wave_generation
+                    idle_cycles = 0
+                    continue
                 # Wait briefly for other workers to finish or host slots/cooldowns to free up
                 idle_cycles += 1
                 if self._active_workers == 0 and idle_cycles > max_idle_cycles:
+                    if pending > 0 and await self._try_expand_wave_cap(seen_wave, pending, stats):
+                        seen_wave = self._wave_generation
+                        idle_cycles = 0
+                        if on_progress is not None:
+                            on_progress(stats)
+                        continue
                     if pending > 0 and worker_id == 0:
                         stats.last_status = (
                             f"STOPPED ({pending} pending capped/cooled, "
-                            f"max_pages_per_host={self.config.scope.max_pages_per_host})"
+                            f"host_cap={self._current_host_cap})"
                         )
                         logger.info(
                             "crawl_stopped_remaining_hosts_capped_or_cooled",
                             pending=pending,
-                            max_pages_per_host=self.config.scope.max_pages_per_host,
+                            host_cap=self._current_host_cap,
                         )
                     break
                 await asyncio.sleep(0.15)

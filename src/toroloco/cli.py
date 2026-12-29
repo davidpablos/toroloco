@@ -17,6 +17,7 @@ from rich.table import Table
 
 from toroloco import __version__
 from toroloco.config.settings import AppConfig, CrawlScopeMode, StorageMode
+from toroloco.crawler.ahmia import AhmiaDiscoverer
 from toroloco.crawler.engine import CrawlerEngine
 from toroloco.models import CrawlStats, utc_now
 from toroloco.observability.logging import configure_logging
@@ -199,7 +200,14 @@ def crawl(
         int | None,
         typer.Option(
             "--max-pages-per-host",
-            help="Max successful pages per host (0 = unlimited). Forces breadth across domains.",
+            help="Initial/soft max pages per root .onion domain (0 = unlimited).",
+        ),
+    ] = None,
+    hard_max_pages_per_host: Annotated[
+        int | None,
+        typer.Option(
+            "--hard-max-pages-per-host",
+            help="Ceiling for dynamic wave expansion when hosts hit soft cap (0 = disabled).",
         ),
     ] = None,
     prioritize_external: Annotated[
@@ -241,6 +249,8 @@ def crawl(
         cfg.scope.max_depth = max_depth
     if max_pages_per_host is not None:
         cfg.scope.max_pages_per_host = max_pages_per_host
+    if hard_max_pages_per_host is not None:
+        cfg.scope.hard_max_pages_per_host = hard_max_pages_per_host
     if prioritize_external is not None:
         cfg.scope.prioritize_external_links = prioritize_external
     if concurrency is not None:
@@ -421,6 +431,65 @@ def export(
                 )
         finally:
             await repo.close()
+
+    asyncio.run(_run())
+
+
+@app.command("discover-ahmia")
+def discover_ahmia(
+    queries: Annotated[
+        list[str],
+        typer.Argument(
+            help="One or more search terms to query on Ahmia's official .onion over Tor."
+        ),
+    ],
+    max_per_query: Annotated[
+        int, typer.Option("--max-per-query", "-n", help="Max candidate URLs per query.")
+    ] = 50,
+    enqueue: Annotated[
+        bool,
+        typer.Option(
+            "--enqueue/--dry-run", help="Enqueue discovered .onion v3 seeds into Postgres."
+        ),
+    ] = True,
+    config: Annotated[Path | None, typer.Option("--config", "-c", help="YAML config path.")] = None,
+    dsn: Annotated[str | None, typer.Option("--dsn", help="PostgreSQL connection DSN.")] = None,
+    blocklist: Annotated[
+        Path | None, typer.Option("--blocklist", help="Path to blocklist file.")
+    ] = None,
+    verify_tor: Annotated[
+        bool,
+        typer.Option("--verify-tor/--no-verify-tor", help="Verify Tor bootstrap before querying."),
+    ] = True,
+) -> None:
+    """Query Ahmia's official .onion over Tor and enqueue validated v3 .onion seeds."""
+    cfg = _load_config(config, dsn)
+    if blocklist is not None:
+        cfg.scope.blocklist_path = blocklist
+    cfg.tor.verify_on_startup = verify_tor
+    configure_logging(
+        level=cfg.observability.log_level,
+        log_format=cfg.observability.log_format,
+    )
+
+    async def _run() -> None:
+        discoverer = AhmiaDiscoverer(cfg)
+        result = await discoverer.discover(
+            queries=queries,
+            max_per_query=max_per_query,
+            enqueue=enqueue,
+        )
+        table = Table(title=f"Ahmia Tor Discovery ({', '.join(result.queries)})")
+        table.add_column("Metric", style="bold cyan")
+        table.add_column("Value", justify="right")
+        table.add_row("Raw Candidates Found", str(result.urls_found))
+        table.add_row("Accepted (Valid v3 + Safe)", str(result.urls_accepted))
+        table.add_row("Rejected (Policy / Blocklist)", str(result.urls_rejected))
+        table.add_row("Newly Enqueued in Frontier", str(result.urls_enqueued))
+        console.print(table)
+        if not enqueue and result.discovered_urls:
+            for url in result.discovered_urls[:30]:
+                console.print(f"  {url}")
 
     asyncio.run(_run())
 

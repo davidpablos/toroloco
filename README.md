@@ -128,7 +128,8 @@ uv run toroloco version
 
 | Command | Description |
 | :--- | :--- |
-| `toroloco crawl` | Start or resume a crawl (`--seed`, `--seeds-file`, `--config`, `--dsn`, `--scope`, `--storage-mode`, `--max-pages`, `--max-depth`, `--tui`, `--metrics-port`) |
+| `toroloco crawl` | Start or resume a crawl (`--seed`, `--seeds-file`, `--config`, `--dsn`, `--scope`, `--storage-mode`, `--max-pages`, `--max-depth`, `--max-pages-per-host`, `--hard-max-pages-per-host`, `--tui`, `--metrics-port`) |
+| `toroloco discover-ahmia` | Query Ahmia's official `.onion` over Tor and enqueue validated v3 `.onion` seeds into PostgreSQL |
 | `toroloco tor-check` | Probe every configured Tor node's ControlPort (version, bootstrap %, built circuits) |
 | `toroloco stats` | Display aggregate crawl metrics and top crawled hosts from PostgreSQL |
 | `toroloco search` | Execute ranked full-text search across crawled pages using PostgreSQL's GIN `TSVECTOR` index |

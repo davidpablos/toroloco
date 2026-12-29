@@ -1,7 +1,7 @@
 .PHONY: help venv lint format typecheck test check clean \
         docker-build docker-up docker-up-ui docker-up-monitoring docker-up-all docker-down \
-        docker-init-db docker-reset-db docker-tor-check docker-crawl docker-crawl-text \
-        docker-stats docker-search docker-export docker-psql
+        docker-init-db docker-reset-db docker-tor-check docker-discover \
+        docker-crawl docker-crawl-text docker-stats docker-search docker-export docker-psql
 
 UV := uv
 COMPOSE := docker compose
@@ -59,6 +59,9 @@ docker-reset-db: ## Wipe all crawled data from PostgreSQL (keeps schema & contai
 
 docker-tor-check: ## Verify Tor ControlPort bootstrap & built circuits from isolated crawler
 	$(COMPOSE) run --rm crawler tor-check
+
+docker-discover: ## Discover v3 .onion seeds via Ahmia over Tor (usage: make docker-discover Q="privacy linux")
+	$(COMPOSE) run --rm crawler discover-ahmia $(Q)
 
 docker-crawl: ## Run an isolated crawl using examples/seeds.txt (metadata_only)
 	mkdir -p data

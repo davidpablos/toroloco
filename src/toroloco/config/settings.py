@@ -90,7 +90,16 @@ class ScopeSettings(BaseModel):
         default=0,
         ge=0,
         le=100_000,
-        description="Maximum successful pages per host (0 = unlimited).",
+        description="Initial/soft max successful pages per root domain (0 = unlimited).",
+    )
+    hard_max_pages_per_host: int = Field(
+        default=0,
+        ge=0,
+        le=100_000,
+        description=(
+            "Ceiling for dynamic wave expansion when all pending hosts hit max_pages_per_host "
+            "(0 = disabled, keep max_pages_per_host static)."
+        ),
     )
     prioritize_external_links: bool = Field(
         default=True,
@@ -193,6 +202,8 @@ class AppConfig(BaseModel):
             data["scope"]["max_pages"] = int(max_pages)
         if max_per_host := os.getenv("TOROLOCO_MAX_PAGES_PER_HOST"):
             data["scope"]["max_pages_per_host"] = int(max_per_host)
+        if hard_max_per_host := os.getenv("TOROLOCO_HARD_MAX_PAGES_PER_HOST"):
+            data["scope"]["hard_max_pages_per_host"] = int(hard_max_per_host)
         if prio_ext := os.getenv("TOROLOCO_PRIORITIZE_EXTERNAL"):
             data["scope"]["prioritize_external_links"] = prio_ext.strip().lower() in {
                 "1",
