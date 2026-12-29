@@ -1,19 +1,25 @@
 {% extends "base.html" %}
-{% block title %}Hosts · ToroLoco Explorer{% endblock %}
+{% block title %}Hosts & Authority · ToroLoco{% endblock %}
 {% block content %}
-<h1>Host Intelligence &amp; Authority</h1>
+<div class="page-head">
+  <div>
+    <div class="page-eyebrow">03 / Domain Intelligence</div>
+    <h1>Hosts &amp; Authority</h1>
+  </div>
+  <div class="mono muted">Ranked by distinct referring hosts · {{ hosts|length }} shown</div>
+</div>
 
-<div class="card">
+<section class="panel">
   <table>
     <thead>
       <tr>
         <th>Host</th>
-        <th>Referring Hosts</th>
-        <th>Pages</th>
-        <th>Uptime %</th>
-        <th>Requests (OK / Err)</th>
-        <th>Avg Latency</th>
-        <th>Last Status</th>
+        <th class="num">Referring Hosts</th>
+        <th class="num">Pages</th>
+        <th>Uptime</th>
+        <th class="num">OK / Err</th>
+        <th class="num">Avg Latency</th>
+        <th class="num">Last HTTP</th>
       </tr>
     </thead>
     <tbody>
@@ -21,19 +27,23 @@
       <tr>
         <td class="mono">
           <a href="/hosts/{{ h.host }}">{{ h.host }}</a>
-          {% if h.host.endswith('.onion') %}<span class="badge badge-onion">v3</span>{% endif %}
+          {% if h.host.endswith('.onion') %}<span class="badge badge-signal">v3</span>{% endif %}
         </td>
-        <td><strong>{{ h.referring_hosts }}</strong></td>
-        <td>{{ h.page_count }}</td>
-        <td><span class="badge {% if h.uptime_pct >= 80 %}badge-ok{% elif h.uptime_pct >= 40 %}badge-warn{% else %}badge-err{% endif %}">{{ h.uptime_pct }}%</span></td>
-        <td>{{ h.total_requests }} ({{ h.success_count }} / {{ h.error_count }})</td>
-        <td>{{ h.avg_latency_ms }} ms</td>
-        <td>{{ h.last_status_code or "-" }}</td>
+        <td class="num"><strong>{{ h.referring_hosts }}</strong></td>
+        <td class="num">{{ h.page_count }}</td>
+        <td>
+          <span class="badge {% if h.uptime_pct >= 80 %}badge-ok{% elif h.uptime_pct >= 40 %}badge-warn{% else %}badge-err{% endif %}">
+            {{ h.uptime_pct }}%
+          </span>
+        </td>
+        <td class="num">{{ h.success_count }} / {{ h.error_count }}</td>
+        <td class="num">{{ h.avg_latency_ms }} ms</td>
+        <td class="num">{{ h.last_status_code or "-" }}</td>
       </tr>
       {% else %}
       <tr><td colspan="7" class="muted">No hosts observed yet.</td></tr>
       {% endfor %}
     </tbody>
   </table>
-</div>
+</section>
 {% endblock %}

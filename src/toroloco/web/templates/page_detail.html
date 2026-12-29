@@ -1,21 +1,44 @@
 {% extends "base.html" %}
-{% block title %}{{ page.title or page.canonical_url }} · ToroLoco Explorer{% endblock %}
+{% block title %}{{ page.title or page.canonical_url }} · ToroLoco{% endblock %}
 {% block content %}
-<h1>{{ page.title or "(untitled page)" }}</h1>
+<div class="page-head">
+  <div>
+    <div class="page-eyebrow">Page Dossier · #{{ page.id }}</div>
+    <h1>{{ page.title or "(untitled page)" }}</h1>
+  </div>
+  <span class="badge {% if page.status_code < 400 %}badge-ok{% else %}badge-err{% endif %}">
+    HTTP {{ page.status_code }} · {{ page.elapsed_ms }} ms
+  </span>
+</div>
 
-<div class="card">
+<section class="panel">
+  <h2>Metadata &amp; Transport Fingerprints</h2>
   <table class="kv-table">
     <tbody>
       <tr><th>Canonical URL</th><td class="mono">{{ page.canonical_url }}</td></tr>
       <tr><th>Host</th><td class="mono"><a href="/hosts/{{ page.host }}">{{ page.host }}</a></td></tr>
-      <tr><th>HTTP Status / MIME</th><td><span class="badge badge-ok">{{ page.status_code }}</span> · <span class="mono">{{ page.content_type }}</span> ({{ page.content_length }} bytes)</td></tr>
-      <tr><th>Timing / Tor Node</th><td>{{ page.elapsed_ms }} ms total · {{ page.ttfb_ms }} ms TTFB · <span class="mono">{{ page.tor_node_name }}</span></td></tr>
-      <tr><th>Language / Server</th><td>{{ page.language or "-" }} · <span class="mono">{{ page.server_header or "-" }}</span> {% if page.powered_by_header %}({{ page.powered_by_header }}){% endif %}</td></tr>
+      <tr><th>MIME / Payload</th><td class="mono">{{ page.content_type }} · {{ page.content_length }} bytes</td></tr>
+      <tr><th>Tor Timing / Node</th><td class="mono">{{ page.elapsed_ms }} ms total · {{ page.ttfb_ms }} ms TTFB · via {{ page.tor_node_name }}</td></tr>
+      <tr><th>Language / Stack</th><td class="mono">{{ page.language or "-" }} · Server: {{ page.server_header or "-" }}{% if page.powered_by_header %} · {{ page.powered_by_header }}{% endif %}</td></tr>
       <tr><th>Onion-Location</th><td class="mono">{{ page.onion_location or "-" }}</td></tr>
-      <tr><th>Fingerprints</th><td class="mono">SHA-256: {{ page.content_sha256 or "-" }}<br>SimHash: {{ page.simhash or "-" }} {% if page.is_near_duplicate %}<span class="badge badge-warn">NEAR DUPLICATE</span>{% endif %}</td></tr>
+      <tr>
+        <th>Hashes &amp; Dedup</th>
+        <td class="mono">
+          SHA-256: {{ page.content_sha256 or "-" }}<br>
+          SimHash: {{ page.simhash or "-" }}
+          {% if page.is_near_duplicate %}<span class="badge badge-warn">NEAR DUPLICATE</span>{% endif %}
+        </td>
+      </tr>
       <tr><th>Meta Description</th><td>{{ page.meta_description or "-" }}</td></tr>
       {% if page.headings %}
-      <tr><th>Headings</th><td>{{ page.headings | join(" · ") }}</td></tr>
+      <tr>
+        <th>Headings (h1–h3)</th>
+        <td>
+          <div class="chip-list">
+            {% for h in page.headings %}<span class="chip">{{ h }}</span>{% endfor %}
+          </div>
+        </td>
+      </tr>
       {% endif %}
       {% if page.redirect_chain %}
       <tr><th>Redirect Chain</th><td class="mono">{{ page.redirect_chain | join(" -> ") }}</td></tr>
@@ -23,25 +46,39 @@
       <tr><th>Fetched At</th><td class="mono">{{ page.fetched_at }}</td></tr>
     </tbody>
   </table>
-</div>
+</section>
 
 {% if page.text_content %}
-<div class="card">
-  <h2>Extracted Visible Text</h2>
-  <p>{{ page.text_content[:4000] }}</p>
+<section class="panel">
+  <div class="panel-head">
+    <h2>Extracted Visible Text</h2>
+    <span class="badge badge-ok">text_and_metadata</span>
+  </div>
+  <div class="reading-body">{{ page.text_content[:12000] }}</div>
+</section>
+{% else %}
+<div class="callout">
+  <strong>Body text not persisted (<code>metadata_only</code> mode).</strong>
+  By default ToroLoco discards raw page text after hashing (SHA-256 &amp; SimHash) for OpSec safety.
+  To store and read clean extracted text here (and index it in full-text search), set
+  <code>TOROLOCO_STORAGE_MODE=text_and_metadata</code> in <code>.env</code> or pass
+  <code>--storage-mode text_and_metadata</code>.
 </div>
 {% endif %}
 
-<div class="two-col">
-  <div class="card">
+<div class="split-2">
+  <section class="panel">
     <h2>Outbound Links ({{ page.outbound_links|length }})</h2>
     <table>
       <thead><tr><th>Target</th><th>Type</th><th>Anchor</th></tr></thead>
       <tbody>
         {% for link in page.outbound_links %}
         <tr>
-          <td class="mono"><a href="/hosts/{{ link.target_host }}">{{ link.target_host }}</a><br><span class="muted">{{ link.target_canonical_url }}</span></td>
-          <td><span class="badge badge-onion">{{ link.link_type }}</span></td>
+          <td class="mono">
+            <a href="/hosts/{{ link.target_host }}">{{ link.target_host }}</a>
+            <div class="subline">{{ link.target_canonical_url }}</div>
+          </td>
+          <td><span class="badge {% if link.link_type == 'external_onion' %}badge-signal{% elif link.link_type == 'external_clearnet' %}badge-warn{% else %}badge-ok{% endif %}">{{ link.link_type }}</span></td>
           <td>{{ link.anchor_text or "-" }}</td>
         </tr>
         {% else %}
@@ -49,16 +86,19 @@
         {% endfor %}
       </tbody>
     </table>
-  </div>
+  </section>
 
-  <div class="card">
+  <section class="panel">
     <h2>Inbound Links ({{ page.inbound_links|length }})</h2>
     <table>
       <thead><tr><th>Source</th><th>Anchor</th></tr></thead>
       <tbody>
         {% for link in page.inbound_links %}
         <tr>
-          <td class="mono"><a href="/hosts/{{ link.source_host }}">{{ link.source_host }}</a><br><span class="muted">{{ link.source_canonical_url }}</span></td>
+          <td class="mono">
+            <a href="/hosts/{{ link.source_host }}">{{ link.source_host }}</a>
+            <div class="subline">{{ link.source_canonical_url }}</div>
+          </td>
           <td>{{ link.anchor_text or "-" }}</td>
         </tr>
         {% else %}
@@ -66,6 +106,6 @@
         {% endfor %}
       </tbody>
     </table>
-  </div>
+  </section>
 </div>
 {% endblock %}

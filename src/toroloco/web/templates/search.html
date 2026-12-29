@@ -1,57 +1,65 @@
 {% extends "base.html" %}
-{% block title %}Search & Pages · ToroLoco Explorer{% endblock %}
+{% block title %}Search & Pages · ToroLoco{% endblock %}
 {% block content %}
-<h1>Search &amp; Browse Indexed Pages</h1>
-
-<div class="card">
-  <form method="get" action="/search" class="filter-bar">
-    <input type="text" name="q" value="{{ q }}" placeholder='Full-text query (e.g. "onion service" privacy -spam)'>
-    <input type="text" name="host" value="{{ host }}" placeholder="Filter by exact host">
-    <input type="text" name="status_code" value="{{ status_code }}" placeholder="HTTP status (e.g. 200)" style="min-width:130px">
-    <input type="text" name="language" value="{{ language }}" placeholder="Lang (e.g. en)" style="min-width:110px">
-    <button type="submit">Search</button>
-  </form>
-  <div class="muted">
-    {% if mode == 'fts' %}
-      PostgreSQL GIN Full-Text Search returned <strong>{{ total }}</strong> ranked results for <code>{{ q }}</code>.
-    {% else %}
-      Showing <strong>{{ results|length }}</strong> of <strong>{{ total }}</strong> pages.
-    {% endif %}
+<div class="page-head">
+  <div>
+    <div class="page-eyebrow">02 / Full-Text Search &amp; Page Browser</div>
+    <h1>Indexed Pages</h1>
+  </div>
+  <div class="mono muted">
+    {% if mode == 'fts' %}{{ total }} ranked hits{% else %}{{ results|length }} / {{ total }} pages{% endif %}
   </div>
 </div>
 
-<div class="card">
+<section class="panel">
+  <form method="get" action="/search" class="filter-bar">
+    <input type="text" name="q" value="{{ q }}" class="input-wide" placeholder='PostgreSQL websearch query (e.g. "onion service" privacy -spam)'>
+    <input type="text" name="host" value="{{ host }}" class="input-mid" placeholder="Exact host filter">
+    <input type="text" name="status_code" value="{{ status_code }}" class="input-sm" placeholder="HTTP status">
+    <input type="text" name="language" value="{{ language }}" class="input-sm" placeholder="Lang (en)">
+    <button type="submit">Query</button>
+  </form>
+  <div class="mono muted">
+    {% if mode == 'fts' %}
+      GIN full-text index query: "{{ q }}" · ranked by ts_rank (title A > description B > text C)
+    {% else %}
+      Browsing latest indexed pages · enter a search term above for full-text ranking
+    {% endif %}
+  </div>
+</section>
+
+<section class="panel">
   <table>
     <thead>
       <tr>
-        {% if mode == 'fts' %}<th>Rank</th>{% endif %}
-        <th>Title</th>
-        <th>Host / URL</th>
+        {% if mode == 'fts' %}<th class="num">Rank</th>{% endif %}
+        <th>Page</th>
+        <th>Host</th>
         <th>Status</th>
-        <th>Latency</th>
+        <th class="num">Latency</th>
       </tr>
     </thead>
     <tbody>
       {% for row in results %}
       <tr>
-        {% if mode == 'fts' %}<td class="mono">{{ row.rank }}</td>{% endif %}
+        {% if mode == 'fts' %}<td class="num">{{ row.rank }}</td>{% endif %}
         <td>
           <a href="/pages/{{ row.id }}"><strong>{{ row.title or "(untitled)" }}</strong></a>
           {% if row.meta_description %}
-          <div class="muted">{{ row.meta_description[:160] }}</div>
+          <div class="subline">{{ row.meta_description[:180] }}</div>
           {% endif %}
+          <div class="mono subline">{{ row.canonical_url }}</div>
         </td>
-        <td class="mono">
-          <a href="/hosts/{{ row.host }}">{{ row.host }}</a><br>
-          <span class="muted">{{ row.canonical_url }}</span>
+        <td class="mono"><a href="/hosts/{{ row.host }}">{{ row.host }}</a></td>
+        <td>
+          <span class="badge {% if row.status_code < 400 %}badge-ok{% else %}badge-err{% endif %}">{{ row.status_code }}</span>
         </td>
-        <td><span class="badge {% if row.status_code < 400 %}badge-ok{% else %}badge-err{% endif %}">{{ row.status_code }}</span></td>
-        <td>{{ row.elapsed_ms }} ms</td>
+        <td class="num">{{ row.elapsed_ms }} ms</td>
       </tr>
       {% else %}
       <tr><td colspan="5" class="muted">No matching pages found.</td></tr>
       {% endfor %}
     </tbody>
   </table>
-</div>
+</section>
 {% endblock %}

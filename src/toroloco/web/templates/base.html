@@ -7,21 +7,63 @@
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      ToroLoco <small>v{{ version }} · Air-Gapped Read-Only Explorer</small>
-    </div>
-    <nav>
-      <a href="/" class="{% if active_nav == 'overview' %}active{% endif %}">Overview</a>
-      <a href="/search" class="{% if active_nav == 'search' %}active{% endif %}">Search &amp; Pages</a>
-      <a href="/hosts" class="{% if active_nav == 'hosts' %}active{% endif %}">Hosts</a>
-      <a href="/graph" class="{% if active_nav == 'graph' %}active{% endif %}">Topology Graph</a>
-      <a href="/frontier" class="{% if active_nav == 'frontier' %}active{% endif %}">Frontier</a>
-      <a href="/docs" target="_blank" rel="noopener">API Docs</a>
-    </nav>
-  </header>
-  <main class="container">
-    {% block content %}{% endblock %}
-  </main>
+  <div class="shell">
+    <aside class="rail">
+      <div class="brand-block">
+        <a href="/" class="brand-mark">
+          <span class="brand-pip"></span>
+          <span>TOROLOCO</span>
+        </a>
+        <div class="brand-sub">v{{ version }} · Onion Cartography</div>
+      </div>
+
+      <form method="get" action="/search" class="rail-search">
+        <div class="rail-section-label">Quick Search</div>
+        <input type="text" name="q" placeholder="Search indexed pages…" aria-label="Quick search">
+      </form>
+
+      <div>
+        <div class="rail-section-label">Explorer</div>
+        <nav class="rail-nav">
+          <a href="/" class="{% if active_nav == 'overview' %}active{% endif %}">
+            <span>Overview</span><span class="nav-tag">01</span>
+          </a>
+          <a href="/search" class="{% if active_nav == 'search' %}active{% endif %}">
+            <span>Search &amp; Pages</span><span class="nav-tag">02</span>
+          </a>
+          <a href="/hosts" class="{% if active_nav == 'hosts' %}active{% endif %}">
+            <span>Hosts &amp; Authority</span><span class="nav-tag">03</span>
+          </a>
+          <a href="/graph" class="{% if active_nav == 'graph' %}active{% endif %}">
+            <span>Topology Graph</span><span class="nav-tag">04</span>
+          </a>
+          <a href="/frontier" class="{% if active_nav == 'frontier' %}active{% endif %}">
+            <span>Frontier Audit</span><span class="nav-tag">05</span>
+          </a>
+        </nav>
+      </div>
+
+      <div>
+        <div class="rail-section-label">Interfaces</div>
+        <nav class="rail-nav">
+          <a href="/docs" target="_blank" rel="noopener">
+            <span>OpenAPI / Swagger</span><span class="nav-tag">API</span>
+          </a>
+          <a href="/api/v1/stats" target="_blank" rel="noopener">
+            <span>Raw Stats JSON</span><span class="nav-tag">JSON</span>
+          </a>
+        </nav>
+      </div>
+
+      <div class="rail-footer">
+        <div class="status-pill"><span class="status-dot"></span><span>READ-ONLY · AIR-GAPPED</span></div>
+        <div>Role: toroloco_ro · Zero external CDNs</div>
+      </div>
+    </aside>
+
+    <main class="canvas">
+      {% block content %}{% endblock %}
+    </main>
+  </div>
 </body>
 </html>
